@@ -16,7 +16,7 @@
 
     var tileUrl =
       el.getAttribute("data-tile-url") ||
-      "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
     var apiUrl = el.getAttribute("data-api-url");
     var inlinePointsRaw = el.getAttribute("data-inline-points");
 
@@ -26,11 +26,21 @@
       scrollWheelZoom: false
     });
 
-    L.tileLayer(tileUrl, {
-      subdomains: "abcd",
+    var attribution = "&copy; OpenStreetMap contributors";
+    if (tileUrl.indexOf("arcgisonline.com") !== -1) {
+      attribution = "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap";
+    } else if (tileUrl.indexOf("cartocdn.com") !== -1) {
+      attribution = "&copy; OpenStreetMap contributors &copy; CARTO";
+    }
+
+    var tileOpts = {
       maxZoom: 19,
-      attribution: "&copy; OpenStreetMap contributors &copy; CARTO"
-    }).addTo(map);
+      attribution: attribution
+    };
+    if (tileUrl.indexOf("{s}") !== -1) {
+      tileOpts.subdomains = "abcd";
+    }
+    L.tileLayer(tileUrl, tileOpts).addTo(map);
 
     var ipLayer = L.layerGroup().addTo(map);
     var gpsLayer = L.layerGroup().addTo(map);

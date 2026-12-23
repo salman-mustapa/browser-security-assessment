@@ -36,9 +36,14 @@
       </div>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <button type="button" data-copy-path="/a/{{ session.access_token }}" class="btn-secondary text-xs px-3 py-1.5">Copy Assessment URL</button>
       {% if user.role.can_manage_campaigns() && session.status != "revoked" && session.status != "completed" %}
+      <form method="post" action="/sessions/{{ session.id }}/complete" class="inline">
+        <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+        <input type="hidden" name="redirect_to" value="/sessions/{{ session.id }}">
+        <button type="submit" class="btn-primary text-xs px-3 py-1.5">Complete Session</button>
+      </form>
       <form method="post" action="/sessions/{{ session.id }}/revoke" class="inline">
         <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
         <input type="hidden" name="redirect_to" value="/sessions/{{ session.id }}">

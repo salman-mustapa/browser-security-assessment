@@ -71,9 +71,9 @@
       <h2 class="text-sm font-semibold text-ink">Generate New Assessment Link</h2>
       <p class="text-xs text-ink-subtle">Opening the link automatically runs browser checks, requests required permissions, displays a local camera preview, and streams updates here in real time.</p>
     </div>
-    <form method="post" action="/campaigns/{{ campaign.id }}/sessions" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+    <form method="post" action="/campaigns/{{ campaign.id }}/sessions" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
       <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
-      <div class="md:col-span-2">
+      <div class="sm:col-span-2 lg:col-span-5">
         <label class="block text-xs font-medium text-ink-muted mb-1">Participant (optional)</label>
         <select name="participant_id" class="field-input">
           <option value="">— Unassigned link —</option>
@@ -82,16 +82,22 @@
           {% endfor %}
         </select>
       </div>
-      <div>
+      <div class="lg:col-span-2">
         <label class="block text-xs font-medium text-ink-muted mb-1">Expires in (hours)</label>
         <input name="ttl_hours" type="number" min="1" max="2160" value="{{ campaign.default_session_ttl_hours }}" class="field-input tabular-nums">
       </div>
-      <div class="flex gap-2">
-        <div class="w-24">
-          <label class="block text-xs font-medium text-ink-muted mb-1">Max visits</label>
-          <input name="max_visits" type="number" min="1" max="50" value="{{ campaign.default_max_visits }}" class="field-input tabular-nums">
-        </div>
-        <button type="submit" class="btn-primary flex-1">Generate Link</button>
+      <div class="lg:col-span-2">
+        <label class="block text-xs font-medium text-ink-muted mb-1">Max visits</label>
+        <input name="max_visits" type="number" min="1" max="50" value="{{ campaign.default_max_visits }}" class="field-input tabular-nums">
+      </div>
+      <div class="sm:col-span-2 lg:col-span-3">
+        <button type="submit" class="btn-primary w-full h-[38px] px-4 text-xs sm:text-sm whitespace-nowrap">
+          <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+          Generate Link
+        </button>
       </div>
     </form>
   </section>

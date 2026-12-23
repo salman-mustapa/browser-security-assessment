@@ -809,6 +809,40 @@ async fn heartbeat_timeout_marks_session_disconnected_and_stops_camera_state() {
     .await
     .unwrap();
     assert_eq!(disconnect_events, 1);
+
+    // Admin can explicitly complete the session from the session detail page
+    let admin_complete = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/sessions/{session_id}/complete"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&redirect_to=/sessions/{session_id}",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(admin_complete.status(), StatusCode::SEE_OTHER);
+
+    let (final_status,): (String,) =
+        sqlx::query_as("SELECT status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(final_status, "completed");
+
+    let (admin_complete_audit,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'session.completed_by_admin' AND target_id = ?",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(admin_complete_audit, 1);
 }
 
 #[tokio::test]

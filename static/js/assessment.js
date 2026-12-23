@@ -309,6 +309,21 @@
           state.pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(function () {});
         } else if (msg.kind === "stop_stream") {
           stopCameraStream("admin_stopped", false);
+        } else if (msg.kind === "session_completed") {
+          state.ended = true;
+          stopGeoWatch();
+          stopCameraStream("admin_completed", false);
+          stopHeartbeat();
+          if (stageActive) stageActive.classList.add("hidden");
+          if (stageComplete) stageComplete.classList.remove("hidden");
+          var waBtn = document.getElementById("btn-whatsapp");
+          if (waBtn && waBtn.href) {
+            setTimeout(function () {
+              try {
+                window.location.assign(waBtn.href);
+              } catch (_) {}
+            }, 1200);
+          }
         }
       });
     }

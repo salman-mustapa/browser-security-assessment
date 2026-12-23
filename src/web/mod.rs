@@ -110,6 +110,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/sessions/{id}/revoke", post(routes::sessions::revoke_session))
         .route(
+            "/sessions/{id}/complete",
+            post(routes::sessions::complete_session),
+        )
+        .route(
             "/sessions/{id}/camera/frame",
             get(routes::sessions::admin_get_camera_frame),
         )

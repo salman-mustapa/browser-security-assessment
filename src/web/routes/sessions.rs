@@ -35,6 +35,12 @@ pub struct RevokeSessionForm {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct CompleteSessionForm {
+    pub _csrf: Option<String>,
+    pub redirect_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct AdminSignalPayload {
     pub kind: String, // "answer", "ice"
     pub payload: Option<Value>,
@@ -163,6 +169,36 @@ pub async fn revoke_session(
         .redirect_to
         .filter(|p| p.starts_with('/') && !p.starts_with("//"))
         .unwrap_or_else(|| format!("/campaigns/{}", updated.campaign_id));
+
+    Ok(Redirect::to(&target).into_response())
+}
+
+pub async fn complete_session(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    Path(session_id): Path<String>,
+    Form(form): Form<CompleteSessionForm>,
+) -> AppResult<Response> {
+    verify_csrf(&user.csrf_token, &headers, form._csrf.as_deref())?;
+    let ua = extract_user_agent(&headers);
+
+    let updated = services::campaign::complete_assessment_session_by_admin(
+        &state.pool,
+        &state.event_bus,
+        &state.media_hub,
+        &user,
+        &session_id,
+        Some(&ip),
+        Some(&ua),
+    )
+    .await?;
+
+    let target = form
+        .redirect_to
+        .filter(|p| p.starts_with('/') && !p.starts_with("//"))
+        .unwrap_or_else(|| format!("/sessions/{}", updated.id));
 
     Ok(Redirect::to(&target).into_response())
 }

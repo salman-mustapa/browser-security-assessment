@@ -72,7 +72,7 @@ impl AppConfig {
 
         let map_tile_url = env_or(
             "MAP_TILE_URL",
-            "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
         );
 
         let default_whatsapp_number = env::var("DEFAULT_WHATSAPP_NUMBER")

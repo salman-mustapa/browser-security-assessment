@@ -714,3 +714,88 @@ pub async fn revoke_assessment_session(
         .ok_or_else(|| AppError::NotFound("Assessment session not found.".into()))?;
     Ok(updated)
 }
+
+#[allow(clippy::too_many_arguments)]
+pub async fn complete_assessment_session_by_admin(
+    pool: &SqlitePool,
+    event_bus: &EventBus,
+    media_hub: &MediaSignalHub,
+    actor: &AuthenticatedUser,
+    session_id: &str,
+    ip_address: Option<&str>,
+    user_agent: Option<&str>,
+) -> AppResult<AssessmentSession> {
+    if !actor.role.can_manage_campaigns() {
+        return Err(AppError::Forbidden);
+    }
+
+    let existing = db::sessions::find_by_id(pool, session_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Assessment session not found.".into()))?;
+
+    if existing.status == "revoked" {
+        return Err(AppError::Validation(
+            "Revoked sessions cannot be marked completed.".into(),
+        ));
+    }
+
+    let now_dt = Utc::now();
+    let now = now_dt.to_rfc3339();
+
+    // Notify active participant page to stop GPS/camera immediately and show completion state
+    media_hub.send_to_participant(
+        &existing.id,
+        crate::media_relay::SignalMessage {
+            kind: "session_completed".to_string(),
+            payload: None,
+        },
+    );
+    media_hub.clear_session(&existing.id);
+
+    db::sessions::mark_completed(pool, session_id, &now).await?;
+    db::assessments::update_latest_camera_stream(pool, session_id, "stopped", None, None).await?;
+
+    let summary = format!("Assessment session completed by {}", actor.display_name);
+    let evt = AssessmentEvent {
+        id: Uuid::new_v4().to_string(),
+        session_id: existing.id.clone(),
+        campaign_id: existing.campaign_id.clone(),
+        event_type: "session_completed".to_string(),
+        summary: summary.clone(),
+        metadata_json: Some(json!({ "completed_by": actor.email }).to_string()),
+        ip_address: ip_address.map(ToString::to_string),
+        created_at: now,
+    };
+    db::assessments::insert_event(pool, &evt).await?;
+
+    event_bus.publish(RealtimeEvent {
+        id: evt.id,
+        event_type: evt.event_type,
+        campaign_id: evt.campaign_id,
+        session_id: evt.session_id,
+        summary,
+        created_at: now_dt,
+        metadata: None,
+    });
+
+    record_audit(
+        pool,
+        AuditInput {
+            actor: Some(actor),
+            actor_email_override: None,
+            action: "session.completed_by_admin",
+            target_type: Some("assessment_session"),
+            target_id: Some(session_id),
+            outcome: "success",
+            ip_address,
+            user_agent,
+            details: Some(json!({ "campaign_id": existing.campaign_id })),
+        },
+    )
+    .await;
+
+    let updated = db::sessions::find_by_id(pool, session_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Assessment session not found.".into()))?;
+    Ok(updated)
+}
