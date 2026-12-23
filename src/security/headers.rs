@@ -30,6 +30,7 @@ pub async fn security_headers_middleware(
 ) -> Response {
     let path = req.uri().path().to_string();
     let is_assessment_route = path.starts_with("/a/") || path.starts_with("/api/assess/");
+    let is_app_asset = path.starts_with("/static/js/") || path.starts_with("/static/css/");
     let forwarded_https = state.config.trust_proxy_headers
         && req
             .headers()
@@ -72,6 +73,13 @@ pub async fn security_headers_middleware(
             STRICT_PERMISSIONS_POLICY
         }),
     );
+
+    if is_app_asset {
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, must-revalidate"),
+        );
+    }
 
     if state.config.cookie_secure || forwarded_https {
         headers.insert(

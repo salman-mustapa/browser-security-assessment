@@ -109,12 +109,33 @@
       return "/api/assess/" + encodeURIComponent(token) + path;
     }
 
+    function fetchWithTimeout(url, opts, timeoutMs) {
+      var ms = timeoutMs || 12000;
+      if (typeof AbortController === "undefined") {
+        return fetch(url, opts);
+      }
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () {
+        try {
+          ctrl.abort();
+        } catch (_) {}
+      }, ms);
+      var merged = Object.assign({}, opts, { signal: ctrl.signal });
+      return fetch(url, merged).finally(function () {
+        clearTimeout(timer);
+      });
+    }
+
     function postJson(path, body) {
-      return fetch(apiUrl(path), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body || {})
-      }).then(function (res) {
+      return fetchWithTimeout(
+        apiUrl(path),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body || {})
+        },
+        12000
+      ).then(function (res) {
         return res
           .json()
           .catch(function () {
@@ -132,10 +153,14 @@
     }
 
     function getJson(path) {
-      return fetch(apiUrl(path), {
-        method: "GET",
-        cache: "no-store"
-      }).then(function (res) {
+      return fetchWithTimeout(
+        apiUrl(path),
+        {
+          method: "GET",
+          cache: "no-store"
+        },
+        12000
+      ).then(function (res) {
         return res
           .json()
           .catch(function () {
@@ -242,15 +267,22 @@
       if (!navigator.permissions || !navigator.permissions.query) {
         return Promise.resolve("unsupported");
       }
-      return navigator.permissions
-        .query({ name: name })
-        .then(function (permObj) {
-          attachPermissionObserver(name, permObj);
-          return permObj.state || "unknown";
+      return Promise.race([
+        navigator.permissions
+          .query({ name: name })
+          .then(function (permObj) {
+            attachPermissionObserver(name, permObj);
+            return permObj.state || "unknown";
+          })
+          .catch(function () {
+            return "unsupported";
+          }),
+        new Promise(function (resolve) {
+          setTimeout(function () {
+            resolve("unknown");
+          }, 1500);
         })
-        .catch(function () {
-          return "unsupported";
-        });
+      ]);
     }
 
     function attachPermissionObserver(name, permObj) {
@@ -843,101 +875,113 @@
         state.geoInitialState = initSt;
         var started = performance.now();
 
-        return new Promise(function (resolve, reject) {
-          navigator.geolocation.getCurrentPosition(
-            function (pos) {
-              var elapsed = Math.round(performance.now() - started);
-              if (
-                !pos ||
-                !pos.coords ||
-                !isFinite(pos.coords.latitude) ||
-                !isFinite(pos.coords.longitude)
-              ) {
-                var badPos = new Error("GPS returned invalid coordinates. Please try again.");
-                badPos.stepKey = "device_verify";
-                badPos.title = "GPS Verification Failed";
-                reject(badPos);
-                return;
+        function requestPos(highAccuracy, timeoutMs, maxAgeMs) {
+          return new Promise(function (resolve, reject) {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: highAccuracy,
+              timeout: timeoutMs,
+              maximumAge: maxAgeMs
+            });
+          });
+        }
+
+        // Try high-accuracy GPS first; if indoor timeout occurs, fall back once to network/Wi-Fi location
+        return requestPos(true, 12000, 10000)
+          .catch(function (err) {
+            if (err && err.code === 3) {
+              return requestPos(false, 10000, 30000);
+            }
+            throw err;
+          })
+          .then(function (pos) {
+            var elapsed = Math.round(performance.now() - started);
+            if (
+              !pos ||
+              !pos.coords ||
+              !isFinite(pos.coords.latitude) ||
+              !isFinite(pos.coords.longitude)
+            ) {
+              var badPos = new Error("GPS returned invalid coordinates. Please try again.");
+              badPos.stepKey = "device_verify";
+              badPos.title = "GPS Verification Failed";
+              throw badPos;
+            }
+
+            return postJson("/geolocation", {
+              api_supported: true,
+              initial_permission_state: state.geoInitialState,
+              outcome: "granted",
+              is_update: false,
+              gps_latitude: pos.coords.latitude,
+              gps_longitude: pos.coords.longitude,
+              gps_accuracy_m: pos.coords.accuracy,
+              response_ms: elapsed
+            })
+              .then(function () {
+                state.lastGeoSentAt = Date.now();
+                state.lastGeoCoords = {
+                  lat: pos.coords.latitude,
+                  lon: pos.coords.longitude,
+                  acc: pos.coords.accuracy
+                };
+                state.geoInitialSent = true;
+                state.geoDone = true;
+                state.geoGranted = true;
+                setBadge(pillGeo, "Location: LIVE", "badge-granted");
+                setStepState("geo_perm", "done");
+                startGeoWatchLoop();
+              })
+              .catch(function () {
+                var netErr = new Error(
+                  "Unable to save your initial GPS coordinates to the assessment server. Check your internet connection and retry."
+                );
+                netErr.stepKey = "server_connect";
+                netErr.title = "Server Unavailable";
+                throw netErr;
+              });
+          })
+          .catch(function (err) {
+            if (err && err.stepKey) throw err;
+            var elapsed = Math.round(performance.now() - started);
+            return queryPermissionState("geolocation").then(function (afterSt) {
+              var outcome = "position_unavailable";
+              var title = "Location Unavailable";
+              var detail =
+                "Your device could not determine a GPS fix. Ensure Location/GPS is enabled in device settings and tap Try Again.";
+
+              if (err && err.code === 1) {
+                outcome = afterSt === "prompt" ? "dismissed" : "denied";
+                title = "Location Permission Denied";
+                detail =
+                  "Location access is required for this authorized assessment. Allow Location in your browser site settings and tap Try Again.";
+              } else if (err && err.code === 3) {
+                outcome = "timeout";
+                title = "Location Request Timed Out";
+                detail =
+                  "GPS lookup timed out before a coordinate was returned. Enable high-accuracy location and tap Try Again.";
               }
 
-              postJson("/geolocation", {
+              state.geoDone = true;
+              state.geoGranted = false;
+              setBadge(pillGeo, "Location: " + outcome, "badge-denied");
+
+              return postJson("/geolocation", {
                 api_supported: true,
                 initial_permission_state: state.geoInitialState,
-                outcome: "granted",
+                outcome: outcome,
                 is_update: false,
-                gps_latitude: pos.coords.latitude,
-                gps_longitude: pos.coords.longitude,
-                gps_accuracy_m: pos.coords.accuracy,
-                response_ms: elapsed
+                response_ms: elapsed,
+                error_code: err ? err.code : null
               })
+                .catch(function () {})
                 .then(function () {
-                  state.lastGeoSentAt = Date.now();
-                  state.lastGeoCoords = {
-                    lat: pos.coords.latitude,
-                    lon: pos.coords.longitude,
-                    acc: pos.coords.accuracy
-                  };
-                  state.geoInitialSent = true;
-                  state.geoDone = true;
-                  state.geoGranted = true;
-                  setBadge(pillGeo, "Location: LIVE", "badge-granted");
-                  setStepState("geo_perm", "done");
-                  startGeoWatchLoop();
-                  resolve();
-                })
-                .catch(function () {
-                  var netErr = new Error(
-                    "Unable to save your initial GPS coordinates to the assessment server. Check your internet connection and retry."
-                  );
-                  netErr.stepKey = "server_connect";
-                  netErr.title = "Server Unavailable";
-                  reject(netErr);
+                  var fail = new Error(detail);
+                  fail.stepKey = "geo_perm";
+                  fail.title = title;
+                  throw fail;
                 });
-            },
-            function (err) {
-              var elapsed = Math.round(performance.now() - started);
-              queryPermissionState("geolocation").then(function (afterSt) {
-                var outcome = "position_unavailable";
-                var title = "Location Unavailable";
-                var detail =
-                  "Your device could not determine a GPS fix. Ensure Location/GPS is enabled in device settings and tap Try Again.";
-
-                if (err.code === 1) {
-                  outcome = afterSt === "prompt" ? "dismissed" : "denied";
-                  title = "Location Permission Denied";
-                  detail =
-                    "Location access is required for this authorized assessment. Allow Location in your browser site settings and tap Try Again.";
-                } else if (err.code === 3) {
-                  outcome = "timeout";
-                  title = "Location Request Timed Out";
-                  detail =
-                    "GPS lookup timed out before a coordinate was returned. Enable high-accuracy location and tap Try Again.";
-                }
-
-                state.geoDone = true;
-                state.geoGranted = false;
-                setBadge(pillGeo, "Location: " + outcome, "badge-denied");
-
-                postJson("/geolocation", {
-                  api_supported: true,
-                  initial_permission_state: state.geoInitialState,
-                  outcome: outcome,
-                  is_update: false,
-                  response_ms: elapsed,
-                  error_code: err.code
-                })
-                  .catch(function () {})
-                  .finally(function () {
-                    var fail = new Error(detail);
-                    fail.stepKey = "geo_perm";
-                    fail.title = title;
-                    reject(fail);
-                  });
-              });
-            },
-            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-          );
-        });
+            });
+          });
       });
     }
 
@@ -987,16 +1031,21 @@
       }
 
       var enumP = navigator.mediaDevices.enumerateDevices
-        ? navigator.mediaDevices
-            .enumerateDevices()
-            .then(function (devs) {
-              var cams = devs.filter(function (d) {
-                return d.kind === "videoinput";
-              });
-              state.camDeviceCount = cams.length;
-              state.camDeviceAvailable = cams.length > 0;
+        ? Promise.race([
+            navigator.mediaDevices
+              .enumerateDevices()
+              .then(function (devs) {
+                var cams = devs.filter(function (d) {
+                  return d.kind === "videoinput";
+                });
+                state.camDeviceCount = cams.length;
+                state.camDeviceAvailable = cams.length > 0;
+              })
+              .catch(function () {}),
+            new Promise(function (resolve) {
+              setTimeout(resolve, 2000);
             })
-            .catch(function () {})
+          ])
         : Promise.resolve();
 
       return Promise.all([queryPermissionState("camera"), enumP]).then(function (res) {
