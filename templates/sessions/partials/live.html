@@ -31,12 +31,15 @@
           · Visits: <span class="tabular-nums font-medium text-ink">{{ session.visit_count }} / {{ session.max_visits }}</span> ({{ session.remaining_visits() }} left)
         </div>
         <div class="tabular-nums">
-          Started: {{ session.first_accessed_at|opt_short_ts }} · Expires: {{ session.expires_at|short_ts }}
+          Started: {{ session.first_accessed_at|opt_short_ts }} ·
+          Completed: {{ session.completed_at|opt_short_ts }} ·
+          Expires: {{ session.expires_at|short_ts }}
         </div>
         <div class="tabular-nums text-ink-subtle">
           Last seen: <strong class="text-ink">{{ session.last_seen_at|opt_short_ts }}</strong> ·
           Last heartbeat: <strong class="text-ink">{{ session.last_heartbeat_at|opt_short_ts }}</strong> ·
           Last activity: <strong class="text-ink">{{ session.last_activity_at|opt_short_ts }}</strong>
+          {% if let Some(bg) = session.background_since %} · Background since: <strong class="text-amber-800">{{ bg|short_ts }}</strong>{% endif %}
         </div>
         {% if let Some(reason) = session.disconnect_reason %}
         <div class="text-amber-800">
