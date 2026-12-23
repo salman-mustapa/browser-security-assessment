@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Overview — BSAP{% endblock %}
+{% block page_heading %}Live Assessment Overview (WITA / UTC+8){% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Quick Workflow Guide -->
+  <section class="panel p-4 flex flex-wrap items-center justify-between gap-4">
+    <div class="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+      <span class="font-semibold text-ink">Real-Time Flow:</span>
+      <span class="badge badge-brand">1. Create Campaign</span>
+      <span>→</span>
+      <span class="badge badge-brand">2. Generate Link</span>
+      <span>→</span>
+      <span class="badge badge-brand">3. Auto Checks, Live GPS &amp; Local Camera Preview Update Here Automatically</span>
+    </div>
+    {% if user.role.can_manage_campaigns() %}
+    <a href="/campaigns" class="btn-primary text-xs px-3 py-1.5">Create / Manage Campaigns</a>
+    {% endif %}
+  </section>
+
+  <!-- Live KPI & Analytics Strip (HTMX refreshed on SSE assessment events) -->
+  <div id="dashboard-overview"
+       data-refresh-on-sse
+       hx-get="/dashboard/partials/overview"
+       hx-trigger="bsapRefresh from:this, every 30s"
+       hx-swap="innerHTML">
+    {% include "dashboard/partials/overview.html" %}
+  </div>
+
+  <!-- Live Sessions & Collected Telemetry Table -->
+  <section class="panel">
+    <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-4">
+      <div>
+        <h2 class="text-sm font-semibold text-ink">Active Participants &amp; Live Assessment Results</h2>
+        <p class="text-xs text-ink-subtle">Synchronizes automatically via Server-Sent Events without reloading the page</p>
+      </div>
+      <a href="/campaigns" class="btn-secondary text-xs px-3 py-1.5">All campaigns</a>
+    </div>
+
+    <div id="dashboard-sessions"
+         data-refresh-on-sse
+         hx-get="/dashboard/partials/sessions"
+         hx-trigger="bsapRefresh from:this, every 30s"
+         hx-swap="innerHTML">
+      {% include "dashboard/partials/sessions_table.html" %}
+    </div>
+  </section>
+
+  <!-- Interactive Geographic Visualization + Real-Time Activity Stream -->
+  <div class="grid grid-cols-1 xl:grid-cols-5 gap-6">
+    <section class="xl:col-span-3 panel p-5 flex flex-col">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
+        <div>
+          <h2 class="text-sm font-semibold text-ink">Geographic Assessment Distribution</h2>
+          <p class="text-xs text-ink-subtle">Distinguishes IP-derived approximate location from live authorized GPS coordinates</p>
+        </div>
+        <div class="flex items-center gap-4 text-xs text-ink-muted">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" checked data-map-toggle-ip="overview-geo-map" class="rounded border-slate-300">
+            <span class="h-2.5 w-2.5 rounded-full bg-amber-600 inline-block"></span>
+            <span>IP Approx</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" checked data-map-toggle-gps="overview-geo-map" class="rounded border-slate-300">
+            <span class="h-2.5 w-2.5 rounded-full bg-brand inline-block"></span>
+            <span>GPS Authorized</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="overview-geo-map"
+           data-geo-map
+           data-api-url="/api/analytics/geo"
+           data-tile-url="{{ map_tile_url }}"
+           class="mt-4 h-80 w-full rounded border border-line bg-slate-100 z-0"></div>
+
+      <div data-map-counts="overview-geo-map" class="mt-2.5 text-xs text-ink-subtle tabular-nums">
+        Loading geographic telemetry...
+      </div>
+    </section>
+
+    <section class="xl:col-span-2 panel p-5 flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-line">
+        <div>
+          <h2 class="text-sm font-semibold text-ink">Real-Time Event Timeline</h2>
+          <p class="text-xs text-ink-subtle">Live events in Asia/Makassar (WITA)</p>
+        </div>
+        <a href="/analytics" class="text-xs font-medium text-brand hover:underline">Full analytics</a>
+      </div>
+
+      <div id="dashboard-activity"
+           data-refresh-on-sse
+           hx-get="/dashboard/partials/activity"
+           hx-trigger="bsapRefresh from:this, every 30s"
+           hx-swap="innerHTML"
+           class="mt-3 flex-1 overflow-y-auto max-h-80">
+        {% include "dashboard/partials/activity_feed.html" %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

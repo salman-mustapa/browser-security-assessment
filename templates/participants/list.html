@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Participants — BSAP{% endblock %}
+{% block page_heading %}Registered Participants{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  {% if let Some(err) = flash_error %}
+  <div class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ err }}</div>
+  {% endif %}
+
+  {% if user.role.can_manage_campaigns() %}
+  <section class="panel p-5">
+    <h2 class="text-sm font-semibold text-ink mb-4">Register Participant</h2>
+    <form method="post" action="/participants" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Identifier (Email or ID)</label>
+        <input name="identifier" type="text" required class="field-input" placeholder="jane.doe@corp.local">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Full name</label>
+        <input name="display_name" type="text" required class="field-input" placeholder="Jane Doe">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Department</label>
+        <input name="department" type="text" class="field-input" placeholder="Engineering">
+      </div>
+      <div class="flex gap-2">
+        <button type="submit" class="btn-primary w-full">Register</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="panel">
+    <div class="px-5 py-4 border-b border-line flex items-center justify-between">
+      <h2 class="text-sm font-semibold text-ink">Participant Directory</h2>
+      <span class="text-xs text-ink-subtle tabular-nums">{{ participants.len() }} registered</span>
+    </div>
+
+    {% if participants.is_empty() %}
+    <div class="p-8 text-center text-sm text-ink-subtle">No participants registered yet.</div>
+    {% else %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-slate-50 border-b border-line text-xs font-medium text-ink-muted">
+          <tr>
+            <th class="px-5 py-3">Participant</th>
+            <th class="px-5 py-3">Identifier</th>
+            <th class="px-5 py-3">Department</th>
+            <th class="px-5 py-3">Sessions</th>
+            <th class="px-5 py-3">Registered</th>
+            {% if user.role.can_manage_campaigns() %}
+            <th class="px-5 py-3 text-right">Actions</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {% for p in participants %}
+          <tr class="hover:bg-slate-50/70">
+            <td class="px-5 py-3 font-medium text-ink">{{ p.display_name }}</td>
+            <td class="px-5 py-3 font-mono text-xs text-ink-muted">{{ p.identifier }}</td>
+            <td class="px-5 py-3 text-ink-muted">{{ p.department.as_deref().unwrap_or("—") }}</td>
+            <td class="px-5 py-3 tabular-nums text-xs text-ink-muted">{{ p.session_count }} issued ({{ p.completed_count }} done)</td>
+            <td class="px-5 py-3 tabular-nums text-xs text-ink-subtle">{{ p.created_at|short_ts }}</td>
+            {% if user.role.can_manage_campaigns() %}
+            <td class="px-5 py-3 text-right">
+              <form method="post" action="/participants/{{ p.id }}/delete" class="inline">
+                <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+                <button type="submit" class="btn-danger">Remove</button>
+              </form>
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,129 @@
+<div class="space-y-6">
+  <!-- KPI Strip -->
+  <div class="grid grid-cols-2 lg:grid-cols-6 gap-4">
+    <div class="panel p-4">
+      <div class="text-xs font-medium text-ink-subtle">Connected Now</div>
+      <div class="mt-2 flex items-baseline gap-2 tabular-nums">
+        <span class="text-2xl font-semibold text-signal-granted">{{ overview.connected_sessions }}</span>
+        <span class="text-xs text-ink-subtle">live online</span>
+      </div>
+    </div>
+
+    <div class="panel p-4">
+      <div class="text-xs font-medium text-ink-subtle">Active Campaigns</div>
+      <div class="mt-2 flex items-baseline gap-2 tabular-nums">
+        <span class="text-2xl font-semibold text-ink">{{ overview.active_campaigns }}</span>
+        <span class="text-xs text-ink-subtle">of {{ overview.total_campaigns }}</span>
+      </div>
+    </div>
+
+    <div class="panel p-4">
+      <div class="text-xs font-medium text-ink-subtle">Active Sessions</div>
+      <div class="mt-2 flex items-baseline gap-2 tabular-nums">
+        <span class="text-2xl font-semibold text-brand">{{ overview.active_sessions }}</span>
+        <span class="text-xs text-ink-subtle">{{ overview.completed_sessions }} done</span>
+      </div>
+    </div>
+
+    <div class="panel p-4">
+      <div class="text-xs font-medium text-ink-subtle">Participants</div>
+      <div class="mt-2 flex items-baseline gap-2 tabular-nums">
+        <span class="text-2xl font-semibold text-ink">{{ overview.total_participants }}</span>
+        <span class="text-xs text-ink-subtle">{{ overview.total_assessments }} profiles</span>
+      </div>
+    </div>
+
+    <div class="panel p-4">
+      <div class="text-xs font-medium text-ink-subtle">Geolocation</div>
+      <div class="mt-2 flex items-baseline gap-2 tabular-nums">
+        <span class="text-2xl font-semibold text-signal-granted">{{ overview.geo_granted }}</span>
+        <span class="text-xs text-ink-subtle">granted / {{ overview.geo_denied_or_dismissed }} denied</span>
+      </div>
+    </div>
+
+    <div class="panel p-4">
+      <div class="text-xs font-medium text-ink-subtle">Camera Streams</div>
+      <div class="mt-2 flex items-baseline gap-2 tabular-nums">
+        <span class="text-2xl font-semibold text-brand">{{ overview.camera_streams_active }}</span>
+        <span class="text-xs text-ink-subtle">live · {{ overview.camera_granted }} granted</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Browser, Device & Permission Analytics Breakdown -->
+  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+    <div class="panel p-4">
+      <h3 class="text-xs font-semibold text-ink mb-3">Browsers Detected</h3>
+      {% if overview.browsers.is_empty() %}
+      <p class="text-xs text-ink-subtle">No browser telemetry collected yet.</p>
+      {% else %}
+      <div class="space-y-2">
+        {% for b in overview.browsers %}
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-ink-muted truncate">{{ b.label }}</span>
+            <span class="font-medium tabular-nums text-ink">{{ b.count }}</span>
+          </div>
+          <div class="h-1.5 rounded bg-slate-100 overflow-hidden">
+            <div class="h-full bg-brand" style="width: {{ b.count|pct(overview.total_assessments) }}%"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="panel p-4">
+      <h3 class="text-xs font-semibold text-ink mb-3">Operating Systems &amp; Devices</h3>
+      {% if overview.operating_systems.is_empty() %}
+      <p class="text-xs text-ink-subtle">No OS or device data yet.</p>
+      {% else %}
+      <div class="space-y-2">
+        {% for o in overview.operating_systems %}
+        <div class="flex justify-between text-xs">
+          <span class="text-ink-muted">{{ o.label }}</span>
+          <span class="font-medium tabular-nums text-ink">{{ o.count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="mt-3 pt-2.5 border-t border-line flex flex-wrap gap-1.5">
+        {% for d in overview.device_categories %}
+        <span class="badge badge-neutral tabular-nums">{{ d.label }}: {{ d.count }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="panel p-4">
+      <h3 class="text-xs font-semibold text-ink mb-3">Geolocation Outcomes</h3>
+      {% if overview.geo_outcomes.is_empty() %}
+      <p class="text-xs text-ink-subtle">No geolocation evaluations yet.</p>
+      {% else %}
+      <div class="space-y-2">
+        {% for g in overview.geo_outcomes %}
+        <div class="flex items-center justify-between text-xs">
+          <span class="badge {% if g.label == "granted" %}badge-granted{% else if g.label == "denied" %}badge-denied{% else if g.label == "dismissed" || g.label == "timeout" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ g.label }}</span>
+          <span class="font-medium tabular-nums text-ink">{{ g.count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="panel p-4">
+      <h3 class="text-xs font-semibold text-ink mb-3">Camera Permission Outcomes</h3>
+      {% if overview.camera_outcomes.is_empty() %}
+      <p class="text-xs text-ink-subtle">No camera permission evaluations yet.</p>
+      {% else %}
+      <div class="space-y-2">
+        {% for c in overview.camera_outcomes %}
+        <div class="flex items-center justify-between text-xs">
+          <span class="badge {% if c.label == "granted" %}badge-granted{% else if c.label == "denied" %}badge-denied{% else if c.label == "dismissed" || c.label == "in_use" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ c.label }}</span>
+          <span class="font-medium tabular-nums text-ink">{{ c.count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ campaign.name }} — BSAP{% endblock %}
+{% block page_heading %}Edit Campaign{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl space-y-6">
+  {% if let Some(err) = flash_error %}
+  <div class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ err }}</div>
+  {% endif %}
+
+  <section class="panel p-6">
+    <div class="flex items-center justify-between pb-4 border-b border-line mb-5">
+      <div>
+        <h1 class="text-base font-semibold text-ink">{{ campaign.name }}</h1>
+        <p class="text-xs font-mono text-ink-subtle">{{ campaign.slug }} · Created {{ campaign.created_at|short_ts }}</p>
+      </div>
+      <a href="/campaigns/{{ campaign.id }}" class="btn-secondary text-xs px-3 py-1.5">Back to Campaign</a>
+    </div>
+
+    <form method="post" action="/campaigns/{{ campaign.id }}/edit" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Campaign name</label>
+        <input name="name" type="text" required minlength="3" maxlength="120" value="{{ campaign.name }}" class="field-input">
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Status</label>
+        <select name="status" class="field-input">
+          <option value="draft" {% if campaign.status == "draft" %}selected{% endif %}>Draft</option>
+          <option value="active" {% if campaign.status == "active" %}selected{% endif %}>Active</option>
+          <option value="paused" {% if campaign.status == "paused" %}selected{% endif %}>Paused</option>
+          <option value="completed" {% if campaign.status == "completed" %}selected{% endif %}>Completed</option>
+          <option value="archived" {% if campaign.status == "archived" %}selected{% endif %}>Archived</option>
+        </select>
+      </div>
+
+      <div class="md:col-span-2">
+        <label class="block text-xs font-medium text-ink-muted mb-1">Description (optional)</label>
+        <input name="description" type="text" maxlength="300" value="{{ campaign.description.as_deref().unwrap_or("") }}" class="field-input">
+      </div>
+
+      <div class="md:col-span-2">
+        <label class="block text-xs font-medium text-ink-muted mb-1">Participant authorization notice</label>
+        <textarea name="authorization_notice" rows="3" required class="field-input">{{ campaign.authorization_notice }}</textarea>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 md:col-span-2">
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1" title="How long new sessions stay accessible before expiring.">
+            Session TTL (hours) <span class="text-ink-subtle cursor-help" title="Controls session expiration (e.g. 72h = 3 days). Historical data is governed by retention policy.">ⓘ</span>
+          </label>
+          <input name="default_session_ttl_hours" type="number" min="1" max="2160" value="{{ campaign.default_session_ttl_hours }}" class="field-input tabular-nums">
+          <p class="mt-1 text-[11px] text-ink-subtle">Link expiration window (e.g. 72h = 3 days).</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1" title="Maximum distinct assessment visits per link. Page reloads do not count again.">
+            Max Visits <span class="text-ink-subtle cursor-help" title="Distinct visits per session; page reloads reuse the current visit.">ⓘ</span>
+          </label>
+          <input name="default_max_visits" type="number" min="1" max="50" value="{{ campaign.default_max_visits }}" class="field-input tabular-nums">
+          <p class="mt-1 text-[11px] text-ink-subtle">Distinct browser visits allowed per link.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1" title="Leave empty (NULL) to use the global retention policy.">
+            Retention Override (days) <span class="text-ink-subtle cursor-help" title="Optional: blank uses global policy. Separate from session expiration.">ⓘ</span>
+          </label>
+          <input name="retention_days" type="number" min="1" max="3650" value="{% if let Some(rd) = campaign.retention_days %}{{ rd }}{% endif %}" placeholder="Global ({{ global_retention_days }}d)" class="field-input tabular-nums">
+          <p class="mt-1 text-[11px] text-ink-subtle">Blank = global policy ({{ global_retention_days }} days).</p>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">WhatsApp redirect number (optional, digits only)</label>
+        <input name="whatsapp_number" type="text" maxlength="20" value="{{ campaign.whatsapp_number.as_deref().unwrap_or("") }}" class="field-input font-mono" placeholder="6281234567890">
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">WhatsApp message (optional)</label>
+        <input name="whatsapp_message" type="text" maxlength="300" value="{{ campaign.whatsapp_message.as_deref().unwrap_or("") }}" class="field-input" placeholder="Leave blank for clean wa.me redirect">
+      </div>
+
+      <div class="flex flex-wrap items-center gap-5 md:col-span-2 pt-1">
+        <label class="inline-flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" name="collect_geolocation" value="1" {% if campaign.geolocation_enabled() %}checked{% endif %} class="rounded border-slate-300">
+          <span>Geolocation assessment</span>
+        </label>
+        <label class="inline-flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" name="collect_camera_permission" value="1" {% if campaign.camera_enabled() %}checked{% endif %} class="rounded border-slate-300">
+          <span>Camera assessment</span>
+        </label>
+      </div>
+
+      <div class="md:col-span-2 flex justify-end gap-2 pt-3 border-t border-line">
+        <a href="/campaigns/{{ campaign.id }}" class="btn-secondary">Cancel</a>
+        <button type="submit" class="btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

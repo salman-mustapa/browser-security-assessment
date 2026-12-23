@@ -1,0 +1,20 @@
+{% if recent_activity.is_empty() %}
+<div class="py-8 text-center text-xs text-ink-subtle">
+  No assessment activity recorded yet. Events appear here live as participants open links.
+</div>
+{% else %}
+<ul class="divide-y divide-line">
+  {% for evt in recent_activity %}
+  <li class="py-2.5 flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      <div class="flex items-center gap-2">
+        <span class="badge {% if evt.event_type == "session_completed" %}badge-granted{% else if evt.event_type == "session_revoked" %}badge-denied{% else if evt.event_type == "session_opened" %}badge-brand{% else %}badge-neutral{% endif %}">{{ evt.event_type }}</span>
+        <a href="/sessions/{{ evt.session_id }}" class="text-xs font-medium text-ink hover:text-brand truncate">{{ evt.campaign_name }}</a>
+      </div>
+      <p class="mt-1 text-xs text-ink-muted leading-snug">{{ evt.summary }}</p>
+    </div>
+    <div class="text-[11px] text-ink-subtle tabular-nums shrink-0">{{ evt.created_at|short_ts }}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

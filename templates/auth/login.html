@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in — Browser Security Assessment Platform</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="bg-canvas text-ink min-h-screen flex items-center justify-center p-4 sm:p-6 antialiased">
+  <div class="w-full max-w-md panel p-6 sm:p-8 shadow-sm">
+    <div class="flex items-center gap-3.5 mb-6">
+      <div class="h-11 w-11 rounded-xl bg-slate-900 flex items-center justify-center shrink-0 shadow-sm">
+        <svg class="h-7 w-7" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M32 8L51 16V31C51 43.4 42.9 52.6 32 56C21.1 52.6 13 43.4 13 31V16L32 8Z" fill="#1D4ED8"/>
+          <circle cx="32" cy="31" r="7.5" stroke="#FFFFFF" stroke-width="3"/>
+          <circle cx="32" cy="31" r="2.6" fill="#38BDF8"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-lg font-bold tracking-tight text-ink">Browser Security Assessment</h1>
+        <p class="text-xs text-ink-subtle">Authorized assessor &amp; administrator console</p>
+      </div>
+    </div>
+
+    {% if let Some(err) = error %}
+    <div class="mb-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800 flex items-start gap-2">
+      <svg class="h-4 w-4 text-red-600 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"/>
+        <line x1="12" y1="8" x2="12" y2="12"/>
+        <line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <span>{{ err }}</span>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/login" class="space-y-4">
+      <div>
+        <label for="email" class="block text-sm font-medium text-ink mb-1">Username or Email</label>
+        <input id="email" name="email" type="text" required autocomplete="username" value="{{ email }}" class="field-input" placeholder="admin@bsap.local or username">
+      </div>
+      <div>
+        <label for="password" class="block text-sm font-medium text-ink mb-1">Password</label>
+        <input id="password" name="password" type="password" required autocomplete="current-password" class="field-input" placeholder="Enter your password">
+      </div>
+      <button type="submit" class="btn-primary w-full mt-2 py-2.5">
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+          <polyline points="10 17 15 12 10 7"/>
+          <line x1="15" x2="3" y1="12" y2="12"/>
+        </svg>
+        Sign in to Console
+      </button>
+    </form>
+
+    <div class="mt-6 pt-4 border-t border-line flex items-start gap-2 text-xs text-ink-subtle">
+      <svg class="h-4 w-4 text-teal-600 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+      <span>Protected by Argon2id verification, HttpOnly session cookies, CSRF tokens, rate limiting, and audit logging.</span>
+    </div>
+  </div>
+</body>
+</html>

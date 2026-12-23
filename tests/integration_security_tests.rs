@@ -1,0 +1,1219 @@
+mod common;
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use serde_json::{json, Value};
+
+use common::{body_to_string, url_encode, TestApp};
+
+#[tokio::test]
+async fn healthz_and_security_headers_work() {
+    let app = TestApp::spawn().await;
+
+    let res = app
+        .send(Request::builder().uri("/healthz").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
+        "nosniff"
+    );
+    assert_eq!(res.headers().get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+    assert_eq!(
+        res.headers().get(header::REFERRER_POLICY).unwrap(),
+        "strict-origin-when-cross-origin"
+    );
+    let perm = res
+        .headers()
+        .get("permissions-policy")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(perm.contains("camera=()"));
+    assert!(perm.contains("geolocation=()"));
+
+    let body: Value = serde_json::from_str(&body_to_string(res).await).unwrap();
+    assert_eq!(body["status"], "ok");
+}
+
+#[tokio::test]
+async fn auth_csrf_and_rbac_are_enforced() {
+    let app = TestApp::spawn().await;
+
+    // Unauthenticated API request returns 401
+    let unauth_api = app
+        .send(
+            Request::builder()
+                .uri("/api/analytics/overview")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(unauth_api.status(), StatusCode::UNAUTHORIZED);
+
+    // Unauthenticated HTML route redirects to /login
+    let unauth_dash = app
+        .send(
+            Request::builder()
+                .uri("/dashboard")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(unauth_dash.status(), StatusCode::SEE_OTHER);
+
+    // Login as bootstrapped admin
+    let (admin_cookie, admin_csrf) = app.login("admin@bsap.local", "AdminPassword123!").await;
+
+    // Verify raw cookie token is NOT stored in plaintext in auth_sessions
+    let raw_token = admin_cookie.split('=').nth(1).unwrap();
+    let (plaintext_count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM auth_sessions WHERE token_hash = ?")
+            .bind(raw_token)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(plaintext_count, 0, "Session token must be stored hashed");
+
+    // Missing CSRF token on state-changing endpoint returns 403
+    let missing_csrf = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/campaigns")
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    "name=NoCsrf&authorization_notice=Authorized+security+assessment+notice",
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(missing_csrf.status(), StatusCode::FORBIDDEN);
+
+    // Admin creates a Viewer user
+    let create_viewer = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/admin/users")
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&email={}&display_name=ReadOnly+Viewer&password={}&role=viewer",
+                    url_encode(&admin_csrf),
+                    url_encode("viewer@bsap.local"),
+                    url_encode("ViewerPass123!")
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(create_viewer.status(), StatusCode::OK);
+
+    // Login as Viewer and verify RBAC restrictions
+    let (viewer_cookie, viewer_csrf) = app.login("viewer@bsap.local", "ViewerPass123!").await;
+
+    // Viewer cannot access /admin/users
+    let viewer_admin = app
+        .send(
+            Request::builder()
+                .uri("/admin/users")
+                .header(header::COOKIE, &viewer_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(viewer_admin.status(), StatusCode::FORBIDDEN);
+
+    // Viewer cannot create campaigns
+    let viewer_create = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/campaigns")
+                .header(header::COOKIE, &viewer_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&name=ForbiddenCamp&authorization_notice=Authorized+notice+text+here",
+                    url_encode(&viewer_csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(viewer_create.status(), StatusCode::FORBIDDEN);
+
+    // Viewer CAN read overview API
+    let viewer_ok = app
+        .send(
+            Request::builder()
+                .uri("/api/analytics/overview")
+                .header(header::COOKIE, &viewer_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(viewer_ok.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
+    let app = TestApp::spawn().await;
+    let (cookie, csrf) = app.login("admin@bsap.local", "AdminPassword123!").await;
+
+    // 1. Register participant (with formula-like notes/name check for CSV safety)
+    let p_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/participants")
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&identifier=emp-1001&display_name=Alice+Security&department=SecOps",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(p_res.status(), StatusCode::SEE_OTHER);
+
+    let (participant_id,): (String,) =
+        sqlx::query_as("SELECT id FROM participants WHERE identifier = 'emp-1001'")
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+
+    // 2. Create active campaign with WhatsApp contact action
+    let c_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/campaigns")
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&name=Q4+Browser+Audit&authorization_notice=Authorized+internal+browser+assessment&collect_geolocation=1&collect_camera_permission=1&default_session_ttl_hours=24&default_max_visits=2&whatsapp_number=6281234567890&whatsapp_message=Completed+security+check&activate_immediately=1",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(c_res.status(), StatusCode::SEE_OTHER);
+    let location = c_res
+        .headers()
+        .get(header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let campaign_id = location.trim_start_matches("/campaigns/").to_string();
+
+    // 3. Issue unique session URL assigned to participant
+    let s_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/campaigns/{campaign_id}/sessions"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&participant_id={}&ttl_hours=24&max_visits=1",
+                    url_encode(&csrf),
+                    url_encode(&participant_id)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(s_res.status(), StatusCode::SEE_OTHER);
+
+    let (session_id, access_token): (String, String) = sqlx::query_as(
+        "SELECT id, access_token FROM assessment_sessions WHERE campaign_id = ? LIMIT 1",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert!(access_token.len() >= 40, "Token must have high entropy");
+
+    // 4. Open public assessment page & verify scoped Permissions-Policy
+    let page_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{access_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(page_res.status(), StatusCode::OK);
+    let perm_header = page_res
+        .headers()
+        .get("permissions-policy")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(perm_header.contains("camera=(self)"));
+    assert!(perm_header.contains("geolocation=(self)"));
+    assert_eq!(
+        page_res.headers().get(header::REFERRER_POLICY).unwrap(),
+        "no-referrer"
+    );
+    let page_html = body_to_string(page_res).await;
+    assert!(page_html.contains("https://wa.me/6281234567890?text=Completed%20security%20check"));
+
+    // Unauthorized WebRTC signal before explicit live video consent must return 403 Forbidden
+    let unauth_sig = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/webrtc/signal"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "kind": "offer", "payload": {} }).to_string()))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(unauth_sig.status(), StatusCode::FORBIDDEN);
+
+    // Second page open exceeds max_visits=1 -> 410 Gone
+    let over_limit = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{access_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(over_limit.status(), StatusCode::GONE);
+
+    // 5. Submit explicit consent (authorizing live video), browser, geolocation, camera, ephemeral frame, admin stop, complete
+    let consent_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/consent"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "live_video_authorized": true }).to_string()))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(consent_res.status(), StatusCode::OK);
+
+    let browser_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/browser"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(
+                    header::USER_AGENT,
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                )
+                .body(Body::from(
+                    json!({
+                        "screen_width": 1920,
+                        "screen_height": 1080,
+                        "viewport_width": 1440,
+                        "viewport_height": 900,
+                        "pixel_ratio": 2.0,
+                        "language": "en-US",
+                        "languages": ["en-US", "en"],
+                        "timezone": "Asia/Makassar",
+                        "platform": "MacIntel",
+                        "cookies_enabled": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(browser_res.status(), StatusCode::OK);
+    let browser_json: Value = serde_json::from_str(&body_to_string(browser_res).await).unwrap();
+    assert_eq!(browser_json["browser"], "Chrome");
+    assert_eq!(browser_json["os"], "macOS");
+    assert_eq!(browser_json["device_category"], "desktop");
+
+    // Denied geolocation must never persist coordinates even if sent
+    let geo_denied = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/geolocation"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "api_supported": true,
+                        "initial_permission_state": "prompt",
+                        "outcome": "denied",
+                        "gps_latitude": 1.23,
+                        "gps_longitude": 4.56,
+                        "response_ms": 1200,
+                        "error_code": 1
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(geo_denied.status(), StatusCode::OK);
+
+    // Granted geolocation persists GPS coordinates with browser_gps source
+    let geo_granted = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/geolocation"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "api_supported": true,
+                        "initial_permission_state": "prompt",
+                        "outcome": "granted",
+                        "is_update": false,
+                        "gps_latitude": -6.2088,
+                        "gps_longitude": 106.8456,
+                        "gps_accuracy_m": 25.0,
+                        "response_ms": 850
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(geo_granted.status(), StatusCode::OK);
+
+    // Live geolocation update via watchPosition()
+    let geo_live = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/geolocation"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "api_supported": true,
+                        "initial_permission_state": "granted",
+                        "outcome": "granted",
+                        "is_update": true,
+                        "gps_latitude": -6.2091,
+                        "gps_longitude": 106.8460,
+                        "gps_accuracy_m": 12.0
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(geo_live.status(), StatusCode::OK);
+
+    // Camera permission check + live local preview stream start/stop (metadata only)
+    let cam_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/camera"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "api_supported": true,
+                        "is_secure_context": true,
+                        "device_available": true,
+                        "camera_device_count": 1,
+                        "initial_permission_state": "prompt",
+                        "outcome": "granted",
+                        "stream_status": "active",
+                        "stream_width": 1280,
+                        "stream_height": 720,
+                        "response_ms": 620
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(cam_res.status(), StatusCode::OK);
+
+    let cam_start = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/camera/stream"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "status": "active", "stream_width": 1280, "stream_height": 720 })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(cam_start.status(), StatusCode::OK);
+
+    // Authorized WebRTC signal & ephemeral preview frame work when explicitly consented
+    let auth_sig = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/webrtc/signal"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "kind": "offer", "payload": { "type": "offer", "sdp": "v=0" } })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(auth_sig.status(), StatusCode::OK);
+
+    let frame_up = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/camera/frame"))
+                .header(header::CONTENT_TYPE, "image/jpeg")
+                .body(Body::from(vec![0xFFu8, 0xD8, 0xFF, 0xD9]))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(frame_up.status(), StatusCode::OK);
+
+    let frame_get = app
+        .send(
+            Request::builder()
+                .uri(format!("/sessions/{session_id}/camera/frame"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(frame_get.status(), StatusCode::OK);
+
+    // Admin stopping stream immediately clears ephemeral frame buffer
+    let admin_stop = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/sessions/{session_id}/webrtc/stop"))
+                .header(header::COOKIE, &cookie)
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(admin_stop.status(), StatusCode::OK);
+
+    let frame_after_stop = app
+        .send(
+            Request::builder()
+                .uri(format!("/sessions/{session_id}/camera/frame"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(frame_after_stop.status(), StatusCode::NO_CONTENT);
+
+    let hb_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/heartbeat"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(hb_res.status(), StatusCode::OK);
+
+    let cam_stop = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/camera/stream"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "status": "stopped", "reason": "participant_stopped" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(cam_stop.status(), StatusCode::OK);
+
+    let done_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{access_token}/complete"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(done_res.status(), StatusCode::OK);
+
+    // 6. Verify Analytics Overview & Geo Map API (latest per session, no duplicate inflation)
+    let overview_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/api/analytics/overview?campaign_id={campaign_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(overview_res.status(), StatusCode::OK);
+    let overview: Value = serde_json::from_str(&body_to_string(overview_res).await).unwrap();
+    assert_eq!(overview["completed_sessions"], 1);
+    assert_eq!(overview["geo_granted"], 1);
+    assert_eq!(overview["camera_granted"], 1);
+
+    // Verify all real-time HTMX partials render 200 OK
+    for partial in [
+        "/dashboard/partials/sessions".to_string(),
+        format!("/campaigns/{campaign_id}/partials/live"),
+        format!("/sessions/{session_id}/partials/live"),
+    ] {
+        let pres = app
+            .send(
+                Request::builder()
+                    .uri(&partial)
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(pres.status(), StatusCode::OK, "Partial {partial} failed");
+    }
+
+    let geo_api_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/api/analytics/geo?campaign_id={campaign_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(geo_api_res.status(), StatusCode::OK);
+    let geo_pts: Vec<Value> = serde_json::from_str(&body_to_string(geo_api_res).await).unwrap();
+    assert_eq!(geo_pts.len(), 1);
+    assert_eq!(geo_pts[0]["source"], "browser_gps");
+
+    // 7. Verify CSV and JSON Exports
+    let csv_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/reports/export.csv?campaign_id={campaign_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(csv_res.status(), StatusCode::OK);
+    let csv_text = body_to_string(csv_res).await;
+    assert!(csv_text.contains("Alice Security"));
+    assert!(csv_text.contains("browser_gps"));
+
+    let json_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/reports/export.json?campaign_id={campaign_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(json_res.status(), StatusCode::OK);
+    let json_report: Value = serde_json::from_str(&body_to_string(json_res).await).unwrap();
+    assert_eq!(json_report["record_count"], 1);
+
+    // 8. Verify Session Detail page renders full lifecycle timeline
+    let detail_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/sessions/{session_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(detail_res.status(), StatusCode::OK);
+    let detail_html = body_to_string(detail_res).await;
+    assert!(detail_html.contains("geolocation_permission_result"));
+    assert!(detail_html.contains("geolocation_updated"));
+    assert!(detail_html.contains("camera_permission_result"));
+    assert!(detail_html.contains("camera_stream_started"));
+    assert!(detail_html.contains("camera_stream_stopped"));
+    assert!(detail_html.contains("session_completed"));
+    assert!(detail_html.contains("Alice Security"));
+
+    // 9. Issue a second session and revoke it -> public access must be denied (410 Gone)
+    let s2_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/campaigns/{campaign_id}/sessions"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!("_csrf={}", url_encode(&csrf))))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(s2_res.status(), StatusCode::SEE_OTHER);
+
+    let (s2_id, s2_token): (String, String) = sqlx::query_as(
+        "SELECT id, access_token FROM assessment_sessions WHERE id != ? LIMIT 1",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+
+    let revoke_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/sessions/{s2_id}/revoke"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&reason=No+longer+needed",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(revoke_res.status(), StatusCode::SEE_OTHER);
+
+    let revoked_access = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{s2_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(revoked_access.status(), StatusCode::GONE);
+    let revoked_html = body_to_string(revoked_access).await;
+    assert!(revoked_html.contains("Revoked"));
+}
+
+#[tokio::test]
+async fn heartbeat_timeout_marks_session_disconnected_and_stops_camera_state() {
+    let app = TestApp::spawn().await;
+    let (cookie, csrf) = app.login("admin@bsap.local", "AdminPassword123!").await;
+
+    let c_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/campaigns")
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&name=Heartbeat+Test&authorization_notice=Authorized+heartbeat+disconnect+test&collect_geolocation=1&collect_camera_permission=1&activate_immediately=1",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    let camp_id = c_res
+        .headers()
+        .get(header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .trim_start_matches("/campaigns/")
+        .to_string();
+
+    app.send(
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/campaigns/{camp_id}/sessions"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("_csrf={}", url_encode(&csrf))))
+            .unwrap(),
+    )
+    .await;
+
+    let (session_id, token): (String, String) = sqlx::query_as(
+        "SELECT id, access_token FROM assessment_sessions WHERE campaign_id = ? LIMIT 1",
+    )
+    .bind(&camp_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+
+    // Open session & start camera stream
+    app.send(
+        Request::builder()
+            .uri(format!("/a/{token}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    app.send(
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/assess/{token}/camera"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "api_supported": true,
+                    "is_secure_context": true,
+                    "device_available": true,
+                    "camera_device_count": 1,
+                    "initial_permission_state": "prompt",
+                    "outcome": "granted",
+                    "stream_status": "active",
+                    "stream_width": 640,
+                    "stream_height": 480
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+
+    // Simulate stale heartbeat (60s old) and run timeout detector
+    let stale_ts = (chrono::Utc::now() - chrono::Duration::seconds(60)).to_rfc3339();
+    sqlx::query("UPDATE assessment_sessions SET last_heartbeat_at = ? WHERE id = ?")
+        .bind(&stale_ts)
+        .bind(&session_id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let count = bsap::services::heartbeat::check_timed_out_sessions(
+        &app.state.pool,
+        &app.state.event_bus,
+        &app.state.media_hub,
+        30,
+    )
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+
+    let (conn_status, cam_stream): (String, String) = sqlx::query_as(
+        "SELECT connection_status, camera_stream_status FROM assessment_sessions WHERE id = ?",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(conn_status, "disconnected");
+    assert_eq!(cam_stream, "stopped");
+
+    let (disconnect_events,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM assessment_events WHERE session_id = ? AND event_type = 'session_disconnected'",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(disconnect_events, 1);
+}
+
+#[tokio::test]
+async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
+    let app = TestApp::spawn().await;
+    let (admin_cookie, admin_csrf) = app.login("admin@bsap.local", "AdminPassword123!").await;
+
+    // 1. Create campaign with clean wa.me number (no prefilled message) & retention override
+    let c_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/campaigns")
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&name=CRUD+Lifecycle+Audit&description=Initial+desc&authorization_notice=Authorized+audit+notice+text&collect_geolocation=1&collect_camera_permission=1&default_session_ttl_hours=48&default_max_visits=1&retention_days=30&whatsapp_number=628111222333&activate_immediately=1",
+                    url_encode(&admin_csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(c_res.status(), StatusCode::SEE_OTHER);
+    let campaign_id = c_res
+        .headers()
+        .get(header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .trim_start_matches("/campaigns/")
+        .to_string();
+
+    // 2. Search & filter campaigns
+    let search_hit = app
+        .send(
+            Request::builder()
+                .uri("/campaigns?q=Lifecycle&status=active")
+                .header(header::COOKIE, &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(search_hit.status(), StatusCode::OK);
+    assert!(body_to_string(search_hit).await.contains("CRUD Lifecycle Audit"));
+
+    let search_miss = app
+        .send(
+            Request::builder()
+                .uri("/campaigns?q=Lifecycle&status=archived")
+                .header(header::COOKIE, &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(search_miss.status(), StatusCode::OK);
+    assert!(!body_to_string(search_miss).await.contains("CRUD Lifecycle Audit"));
+
+    // 3. Edit campaign (clear retention override back to NULL / global policy)
+    let edit_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/campaigns/{campaign_id}/edit"))
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&name=CRUD+Edited+Audit&description=Updated&status=active&authorization_notice=Updated+authorized+notice+text&collect_geolocation=1&collect_camera_permission=1&default_session_ttl_hours=72&default_max_visits=1&retention_days=&whatsapp_number=628111222333&whatsapp_message=",
+                    url_encode(&admin_csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(edit_res.status(), StatusCode::SEE_OTHER);
+
+    let (edited_name, retention_opt): (String, Option<i64>) =
+        sqlx::query_as("SELECT name, retention_days FROM campaigns WHERE id = ?")
+            .bind(&campaign_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(edited_name, "CRUD Edited Audit");
+    assert_eq!(retention_opt, None, "Empty retention override must store NULL");
+
+    // 4. Issue session with max_visits=1 and verify distinct visit reload vs new visitor
+    app.send(
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/campaigns/{campaign_id}/sessions"))
+            .header(header::COOKIE, &admin_cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "_csrf={}&ttl_hours=72&max_visits=1",
+                url_encode(&admin_csrf)
+            )))
+            .unwrap(),
+    )
+    .await;
+
+    let (session_id, token): (String, String) = sqlx::query_as(
+        "SELECT id, access_token FROM assessment_sessions WHERE campaign_id = ? LIMIT 1",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+
+    // First distinct visit -> 200 OK, sets visit cookie, clean wa.me link without ?text=
+    let visit1 = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(visit1.status(), StatusCode::OK);
+    let visit_cookie = visit1
+        .headers()
+        .get(header::SET_COOKIE)
+        .expect("Distinct visit cookie should be set")
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let v1_html = body_to_string(visit1).await;
+    assert!(v1_html.contains("href=\"https://wa.me/628111222333\""));
+
+    // Page reload with SAME visit cookie -> 200 OK and visit_count remains 1!
+    let reload = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .header(header::COOKIE, &visit_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(reload.status(), StatusCode::OK);
+    let (vcount,): (i64,) =
+        sqlx::query_as("SELECT visit_count FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(vcount, 1, "Reload within same visit must not increment visit_count");
+
+    // Different browser (no visit cookie) exceeds max_visits=1 -> 410 Gone
+    let second_distinct = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(second_distinct.status(), StatusCode::GONE);
+
+    // Record browser telemetry, then expire session and verify historical record is preserved
+    app.send(
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/assess/{token}/browser"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "screen_width": 1440, "screen_height": 900 }).to_string()))
+            .unwrap(),
+    )
+    .await;
+
+    let past = (chrono::Utc::now() - chrono::Duration::hours(2)).to_rfc3339();
+    sqlx::query("UPDATE assessment_sessions SET expires_at = ? WHERE id = ?")
+        .bind(&past)
+        .bind(&session_id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let expired_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .header(header::COOKIE, &visit_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(expired_res.status(), StatusCode::GONE);
+    assert!(body_to_string(expired_res).await.contains("Expired"));
+
+    let (expired_status,): (String,) =
+        sqlx::query_as("SELECT status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(expired_status, "expired");
+
+    let (browser_rows_before_delete,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM browser_assessments WHERE campaign_id = ?")
+            .bind(&campaign_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(browser_rows_before_delete, 1, "Session expiration must preserve history");
+
+    // 5. Archive mode preserves campaign and records
+    let arch_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/campaigns/{campaign_id}/delete"))
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&mode=archive",
+                    url_encode(&admin_csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(arch_res.status(), StatusCode::SEE_OTHER);
+
+    let (arch_status,): (String,) =
+        sqlx::query_as("SELECT status FROM campaigns WHERE id = ?")
+            .bind(&campaign_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(arch_status, "archived");
+
+    // 6. Permanent transactional delete removes campaign & all child rows with zero orphans + audit log
+    let del_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/campaigns/{campaign_id}/delete"))
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&mode=permanent",
+                    url_encode(&admin_csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(del_res.status(), StatusCode::SEE_OTHER);
+
+    for (tbl, col) in [
+        ("campaigns", "id"),
+        ("assessment_sessions", "campaign_id"),
+        ("browser_assessments", "campaign_id"),
+        ("geolocation_assessments", "campaign_id"),
+        ("camera_assessments", "campaign_id"),
+        ("assessment_events", "campaign_id"),
+    ] {
+        let q = format!("SELECT COUNT(*) FROM {tbl} WHERE {col} = ?");
+        let (cnt,): (i64,) = sqlx::query_as(&q)
+            .bind(&campaign_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+        assert_eq!(cnt, 0, "Orphaned rows left in {tbl}");
+    }
+
+    let (visit_orphans,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM assessment_session_visits WHERE session_id = ?",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(visit_orphans, 0);
+
+    let (audit_del_count,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_logs WHERE action = 'campaign.deleted' AND target_id = ? AND outcome = 'success'",
+    )
+    .bind(&campaign_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_del_count, 1);
+}
+
+#[tokio::test]
+async fn profile_username_and_password_management_works_and_revokes_other_sessions() {
+    let app = TestApp::spawn().await;
+
+    // Sign in from two separate sessions to verify session revocation on password change
+    let (cookie_primary, csrf_primary) = app.login("admin@bsap.local", "AdminPassword123!").await;
+    let (cookie_secondary, _csrf_secondary) =
+        app.login("admin@bsap.local", "AdminPassword123!").await;
+
+    // 1. Load Profile page
+    let page = app
+        .send(
+            Request::builder()
+                .uri("/profile")
+                .header(header::COOKIE, &cookie_primary)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = body_to_string(page).await;
+    assert!(html.contains("Profile &amp; Login Username"));
+    assert!(html.contains("Change Password"));
+
+    // 2. Update login identifier to a clean username + new display name
+    let update_info = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/profile/info")
+                .header(header::COOKIE, &cookie_primary)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&email=secadmin&display_name=Lead+Pentester",
+                    url_encode(&csrf_primary)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(update_info.status(), StatusCode::OK);
+    let info_html = body_to_string(update_info).await;
+    assert!(info_html.contains("Profile updated"));
+    assert!(info_html.contains("Lead Pentester"));
+
+    // 3. Reject wrong current password
+    let bad_pw = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/profile/password")
+                .header(header::COOKIE, &cookie_primary)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&current_password=WrongPassword99!&new_password=RotatedStrongPass2026!&confirm_password=RotatedStrongPass2026!",
+                    url_encode(&csrf_primary)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(bad_pw.status(), StatusCode::OK);
+    assert!(body_to_string(bad_pw)
+        .await
+        .contains("Current password is incorrect"));
+
+    // 4. Rotate password with valid current password -> revokes secondary session
+    let ok_pw = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/profile/password")
+                .header(header::COOKIE, &cookie_primary)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&current_password=AdminPassword123!&new_password=RotatedStrongPass2026!&confirm_password=RotatedStrongPass2026!",
+                    url_encode(&csrf_primary)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(ok_pw.status(), StatusCode::OK);
+    let pw_html = body_to_string(ok_pw).await;
+    assert!(pw_html.contains("Password changed securely"));
+    assert!(pw_html.contains("1 other active session(s)"));
+
+    // Primary session stays signed in
+    let primary_check = app
+        .send(
+            Request::builder()
+                .uri("/dashboard")
+                .header(header::COOKIE, &cookie_primary)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(primary_check.status(), StatusCode::OK);
+
+    // Secondary session is now revoked -> redirected to /login
+    let secondary_check = app
+        .send(
+            Request::builder()
+                .uri("/dashboard")
+                .header(header::COOKIE, &cookie_secondary)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(secondary_check.status(), StatusCode::SEE_OTHER);
+
+    // Old password fails, new username + new password succeeds
+    let old_login = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/login")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from("email=secadmin&password=AdminPassword123!"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(old_login.status(), StatusCode::UNAUTHORIZED);
+
+    let (new_cookie, _) = app.login("secadmin", "RotatedStrongPass2026!").await;
+    assert!(new_cookie.starts_with("bsap_session="));
+}

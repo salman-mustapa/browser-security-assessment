@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ user.csrf_token }}">
+  <title>{% block title %}BSAP — Browser Security Assessment Platform{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <script defer src="/static/vendor/htmx.min.js"></script>
+  <script defer src="/static/vendor/htmx-ext-sse.js"></script>
+  <script defer src="/static/vendor/leaflet/leaflet.js"></script>
+  <script defer src="/static/js/app.js"></script>
+  <script defer src="/static/js/map.js"></script>
+  <script defer src="/static/js/admin_stream.js"></script>
+</head>
+<body class="bg-canvas text-ink min-h-screen antialiased">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Left Navigation Rail -->
+    <aside class="lg:w-64 lg:shrink-0 bg-surface border-b lg:border-b-0 lg:border-r border-line flex flex-col">
+      <div class="h-16 px-4 sm:px-5 flex items-center justify-between border-b border-line">
+        <a href="/dashboard" class="flex items-center gap-3 group">
+          <span class="h-9 w-9 rounded-xl bg-slate-900 flex items-center justify-center shrink-0 shadow-sm ring-1 ring-slate-900/10 group-hover:ring-brand/40 transition-all">
+            <svg class="h-6 w-6" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <path d="M32 8L51 16V31C51 43.4 42.9 52.6 32 56C21.1 52.6 13 43.4 13 31V16L32 8Z" fill="#1D4ED8"/>
+              <circle cx="32" cy="31" r="7.5" stroke="#FFFFFF" stroke-width="3"/>
+              <circle cx="32" cy="31" r="2.6" fill="#38BDF8"/>
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <div class="text-sm font-bold tracking-tight text-ink leading-tight">BSAP Console</div>
+            <div class="text-[11px] font-medium text-ink-subtle leading-tight">Browser Security Platform</div>
+          </div>
+        </a>
+        <button type="button" data-sidebar-toggle class="lg:hidden btn-secondary px-2.5 py-1.5 text-xs" aria-label="Toggle navigation">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" x2="20" y1="6" y2="6"/>
+            <line x1="4" x2="20" y1="12" y2="12"/>
+            <line x1="4" x2="20" y1="18" y2="18"/>
+          </svg>
+          <span>Menu</span>
+        </button>
+      </div>
+
+      <nav data-sidebar-nav class="hidden lg:flex flex-col flex-1 p-3.5 space-y-5">
+        <div class="space-y-1">
+          <div class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">Operations</div>
+          <a href="/dashboard" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "dashboard" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="7" height="9" x="3" y="3" rx="1"/>
+              <rect width="7" height="5" x="14" y="3" rx="1"/>
+              <rect width="7" height="9" x="14" y="12" rx="1"/>
+              <rect width="7" height="5" x="3" y="16" rx="1"/>
+            </svg>
+            <span>Overview</span>
+          </a>
+          <a href="/campaigns" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "campaigns" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>
+              <line x1="4" x2="4" y1="22" y2="15"/>
+            </svg>
+            <span>Campaigns</span>
+          </a>
+          <a href="/participants" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "participants" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+            <span>Participants</span>
+          </a>
+          <a href="/analytics" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "analytics" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+              <path d="M2 12h20"/>
+            </svg>
+            <span>Analytics &amp; Map</span>
+          </a>
+        </div>
+
+        <div class="space-y-1 pt-4 border-t border-line">
+          <div class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">Account</div>
+          <a href="/profile" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "profile" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+            <span>Profile &amp; Security</span>
+          </a>
+        </div>
+
+        {% if user.role.is_admin() %}
+        <div class="space-y-1 pt-4 border-t border-line">
+          <div class="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">Administration</div>
+          <a href="/admin/users" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "admin_users" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="M9.5 11.5 11 13l3.5-3.5"/>
+            </svg>
+            <span>Users &amp; Roles</span>
+          </a>
+          <a href="/admin/settings" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "admin_settings" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+            <span>Retention &amp; Policy</span>
+          </a>
+          <a href="/admin/audit-logs" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors {% if active_nav == "admin_audit" %}bg-brand-soft text-brand{% else %}text-ink-muted hover:bg-slate-100 hover:text-ink{% endif %}">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" x2="8" y1="13" y2="13"/>
+              <line x1="16" x2="8" y1="17" y2="17"/>
+            </svg>
+            <span>Audit Logs</span>
+          </a>
+        </div>
+        {% endif %}
+
+        <!-- Signed-in User Card -->
+        <div class="mt-auto pt-4 border-t border-line">
+          <div class="rounded-lg bg-slate-50 border border-line p-3 space-y-2.5">
+            <a href="/profile" class="block group">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-ink group-hover:text-brand truncate">{{ user.display_name }}</span>
+                <svg class="h-3.5 w-3.5 text-ink-subtle group-hover:text-brand shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+                </svg>
+              </div>
+              <div class="text-[11px] text-ink-subtle truncate">{{ user.email }}</div>
+            </a>
+            <div class="flex items-center justify-between pt-1 border-t border-line/70">
+              <span class="badge badge-brand capitalize">{{ user.role }}</span>
+              <form method="post" action="/logout">
+                <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+                <button type="submit" class="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-red-700 transition-colors">
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/>
+                    <line x1="21" x2="9" y1="12" y2="12"/>
+                  </svg>
+                  Sign out
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="h-16 bg-surface/95 backdrop-blur border-b border-line px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+        <div class="text-sm sm:text-base font-semibold tracking-tight text-ink truncate">{% block page_heading %}Security Assessment Console{% endblock %}</div>
+        <div class="flex items-center gap-3 shrink-0">
+          <div data-sse-status class="inline-flex items-center gap-2 rounded-full bg-slate-100/90 border border-line px-2.5 py-1 text-xs font-medium text-ink-muted">
+            <span data-sse-dot class="h-2 w-2 rounded-full bg-amber-500"></span>
+            <span data-sse-label class="hidden sm:inline">Connecting stream</span>
+          </div>
+          <div class="hidden md:flex items-center gap-2">
+            <a href="/reports/export.csv" class="btn-secondary px-2.5 py-1.5 text-xs">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" x2="12" y1="15" y2="3"/>
+              </svg>
+              CSV
+            </a>
+            <a href="/reports/export.json" class="btn-secondary px-2.5 py-1.5 text-xs">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" x2="12" y1="15" y2="3"/>
+              </svg>
+              JSON
+            </a>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 p-4 sm:p-6 max-w-[1360px] w-full mx-auto">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+</body>
+</html>

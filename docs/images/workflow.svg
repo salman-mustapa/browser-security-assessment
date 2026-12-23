@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <marker id="wfArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="420" rx="18" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Title -->
+  <text x="34" y="44" fill="#0F172A" font-size="19" font-weight="700">Authorized Assessment &amp; Real-Time Monitoring Workflow</text>
+  <text x="34" y="66" fill="#475569" font-size="12.5">End-to-end transparent lifecycle from campaign creation to live telemetry, completion, and reporting</text>
+
+  <!-- Step 1 -->
+  <rect x="30" y="96" width="194" height="222" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="46" y="112" width="28" height="28" rx="8" fill="#1D4ED8"/>
+  <text x="60" y="131" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">1</text>
+  <text x="84" y="130" fill="#0F172A" font-size="13" font-weight="700">Create Campaign</text>
+  <line x1="46" y1="150" x2="208" y2="150" stroke="#E2E8F0"/>
+  <text x="46" y="172" fill="#334155" font-size="11.2">• Configure TTL (e.g. 72h)</text>
+  <text x="46" y="194" fill="#334155" font-size="11.2">• Set Max Distinct Visits</text>
+  <text x="46" y="216" fill="#334155" font-size="11.2">• Retention Policy Override</text>
+  <text x="46" y="238" fill="#334155" font-size="11.2">• Enable Geo &amp; Camera</text>
+  <text x="46" y="260" fill="#334155" font-size="11.2">• Optional wa.me Target</text>
+  <rect x="46" y="278" width="162" height="24" rx="6" fill="#EFF6FF"/>
+  <text x="127" y="294" text-anchor="middle" fill="#1D4ED8" font-size="10.5" font-weight="600">256-bit Session Token</text>
+
+  <path d="M 224 206 L 246 206" stroke="#1D4ED8" stroke-width="2" marker-end="url(#wfArrow)"/>
+
+  <!-- Step 2 -->
+  <rect x="250" y="96" width="194" height="222" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="266" y="112" width="28" height="28" rx="8" fill="#1D4ED8"/>
+  <text x="280" y="131" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">2</text>
+  <text x="304" y="130" fill="#0F172A" font-size="13" font-weight="700">Participant Opens</text>
+  <line x1="266" y1="150" x2="428" y2="150" stroke="#E2E8F0"/>
+  <text x="266" y="172" fill="#334155" font-size="11.2">• Visits /a/&lt;token&gt;</text>
+  <text x="266" y="194" fill="#334155" font-size="11.2">• Atomic visit check</text>
+  <text x="266" y="216" fill="#334155" font-size="11.2">• Reload-safe visit cookie</text>
+  <text x="266" y="238" fill="#334155" font-size="11.2">• Clear notice &amp; consent</text>
+  <text x="266" y="260" fill="#334155" font-size="11.2">• Explicit live-video opt-in</text>
+  <rect x="266" y="278" width="162" height="24" rx="6" fill="#F0FDFA"/>
+  <text x="347" y="294" text-anchor="middle" fill="#0F766E" font-size="10.5" font-weight="600">session_opened</text>
+
+  <path d="M 444 206 L 466 206" stroke="#1D4ED8" stroke-width="2" marker-end="url(#wfArrow)"/>
+
+  <!-- Step 3 -->
+  <rect x="470" y="96" width="194" height="222" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="486" y="112" width="28" height="28" rx="8" fill="#0F766E"/>
+  <text x="500" y="131" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">3</text>
+  <text x="524" y="130" fill="#0F172A" font-size="13" font-weight="700">Auto Evaluation</text>
+  <line x1="486" y1="150" x2="648" y2="150" stroke="#E2E8F0"/>
+  <text x="486" y="172" fill="#334155" font-size="11.2">• UA, OS, Screen, TZ</text>
+  <text x="486" y="194" fill="#334155" font-size="11.2">• Standard Browser APIs</text>
+  <text x="486" y="216" fill="#334155" font-size="11.2">• watchPosition() Live GPS</text>
+  <text x="486" y="238" fill="#334155" font-size="11.2">• getUserMedia() Stream</text>
+  <text x="486" y="260" fill="#334155" font-size="11.2">• Visible LIVE + Stop button</text>
+  <rect x="486" y="278" width="162" height="24" rx="6" fill="#FEF3C7"/>
+  <text x="567" y="294" text-anchor="middle" fill="#92400E" font-size="10.5" font-weight="600">No Permission Bypass</text>
+
+  <path d="M 664 206 L 686 206" stroke="#1D4ED8" stroke-width="2" marker-end="url(#wfArrow)"/>
+
+  <!-- Step 4 -->
+  <rect x="690" y="96" width="194" height="222" rx="12" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.8"/>
+  <rect x="706" y="112" width="28" height="28" rx="8" fill="#1D4ED8"/>
+  <text x="720" y="131" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">4</text>
+  <text x="744" y="130" fill="#0F172A" font-size="13" font-weight="700">Live Admin SSE</text>
+  <line x1="706" y1="150" x2="868" y2="150" stroke="#E2E8F0"/>
+  <text x="706" y="172" fill="#334155" font-size="11.2">• Zero-refresh dashboard</text>
+  <text x="706" y="194" fill="#334155" font-size="11.2">• Connected / Disconnected</text>
+  <text x="706" y="216" fill="#334155" font-size="11.2">• Live GPS accuracy &amp; map</text>
+  <text x="706" y="238" fill="#334155" font-size="11.2">• Ephemeral camera view</text>
+  <text x="706" y="260" fill="#334155" font-size="11.2">• Full WITA timeline</text>
+  <rect x="706" y="278" width="162" height="24" rx="6" fill="#DBEAFE"/>
+  <text x="787" y="294" text-anchor="middle" fill="#1E40AF" font-size="10.5" font-weight="600">Tokio SSE Broadcast</text>
+
+  <path d="M 884 206 L 906 206" stroke="#1D4ED8" stroke-width="2" marker-end="url(#wfArrow)"/>
+
+  <!-- Step 5 -->
+  <rect x="910" y="96" width="180" height="222" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="926" y="112" width="28" height="28" rx="8" fill="#0F172A"/>
+  <text x="940" y="131" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700">5</text>
+  <text x="964" y="130" fill="#0F172A" font-size="13" font-weight="700">Complete &amp; Report</text>
+  <line x1="926" y1="150" x2="1074" y2="150" stroke="#E2E8F0"/>
+  <text x="926" y="172" fill="#334155" font-size="11.2">• Stops GPS &amp; Camera</text>
+  <text x="926" y="194" fill="#334155" font-size="11.2">• Clears RAM frames</text>
+  <text x="926" y="216" fill="#334155" font-size="11.2">• Optional wa.me link</text>
+  <text x="926" y="238" fill="#334155" font-size="11.2">• CSV &amp; JSON export</text>
+  <text x="926" y="260" fill="#334155" font-size="11.2">• Auto retention purge</text>
+  <rect x="926" y="278" width="148" height="24" rx="6" fill="#DCFCE7"/>
+  <text x="1000" y="294" text-anchor="middle" fill="#166534" font-size="10.5" font-weight="600">session_completed</text>
+
+  <!-- Lifecycle Event Strip -->
+  <rect x="30" y="340" width="1060" height="58" rx="10" fill="#0F172A"/>
+  <text x="48" y="362" fill="#94A3B8" font-size="10.5" font-weight="700" letter-spacing="0.8">TRACKED SESSION LIFECYCLE EVENTS (SQLITE + SSE)</text>
+  <text x="48" y="384" fill="#E2E8F0" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">session_opened → consent_accepted → browser_collected → geolocation_permission_result → geolocation_updated → camera_permission_result → camera_stream_started → camera_stream_stopped → session_completed | session_disconnected</text>
+</svg>

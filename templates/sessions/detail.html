@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Live Session Monitoring — BSAP{% endblock %}
+{% block page_heading %}Live Session Monitoring &amp; Timeline{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Persistent Live Authorized Camera Preview Panel (outside HTMX swap region so video never resets) -->
+  <section data-admin-stream
+           data-session-id="{{ session.id }}"
+           data-live-authorized="{% if session.live_video_authorized == 1 %}true{% else %}false{% endif %}"
+           data-stream-active="{% if session.camera_stream_status == "active" && session.connection_status == "connected" %}true{% else %}false{% endif %}"
+           class="panel p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
+      <div>
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-semibold text-ink">Authorized Live Camera Preview</h2>
+          <span id="admin-stream-status" class="badge {% if session.camera_stream_status == "active" && session.live_video_authorized == 1 %}badge-brand{% else %}badge-neutral{% endif %}">
+            {% if session.live_video_authorized == 1 %}
+              {% if session.camera_stream_status == "active" %}Authorized &amp; Active{% else %}Authorized ({{ session.camera_stream_status }}){% endif %}
+            {% else %}
+              Not authorized for live transmission
+            {% endif %}
+          </span>
+        </div>
+        <p class="text-xs text-ink-subtle mt-0.5">
+          Displayed strictly when participant explicitly authorizes live video transmission. Ephemeral stream only—zero video recorded or stored.
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-admin-connect-stream" type="button" class="btn-secondary text-xs px-3 py-1.5">Connect Live Preview</button>
+        {% if user.role.can_manage_campaigns() %}
+        <button id="btn-admin-stop-stream" type="button" class="hidden btn-danger">Stop Stream</button>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="mt-4">
+      <div class="relative rounded-md overflow-hidden border border-line bg-slate-900 aspect-video max-w-xl flex items-center justify-center">
+        <video id="admin-video-preview" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
+        <img id="admin-relay-preview" alt="Live authorized camera preview" class="hidden w-full h-full object-cover">
+        <div id="admin-stream-placeholder" class="px-6 text-center text-xs text-slate-300">
+          {% if session.live_video_authorized == 1 && session.camera_stream_status == "active" %}
+            Connecting to authorized live preview...
+          {% else if session.live_video_authorized == 1 %}
+            Participant authorized live video, waiting for active camera stream.
+          {% else %}
+            Live camera preview is disabled until participant explicitly authorizes live video transmission.
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Live SSE-synchronized Cards & Real-Time Event Timeline -->
+  <div id="session-live-region"
+       data-refresh-on-sse
+       data-sse-session="{{ session.id }}"
+       hx-get="/sessions/{{ session.id }}/partials/live"
+       hx-trigger="bsapRefresh from:this, every 20s"
+       hx-swap="innerHTML">
+    {% include "sessions/partials/live.html" %}
+  </div>
+</div>
+{% endblock %}

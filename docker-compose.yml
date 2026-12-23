@@ -1,0 +1,66 @@
+services:
+  bsap:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: bsap:latest
+    container_name: bsap
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8844}:8080"
+    environment:
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "8080"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-http://localhost:8844}"
+      DATABASE_URL: "sqlite:///data/bsap.db"
+      STATIC_DIR: "/app/static"
+      GEOIP_CITY_DB_PATH: "${GEOIP_CITY_DB_PATH:-/data/GeoLite2-City.mmdb}"
+      GEOIP_ASN_DB_PATH: "${GEOIP_ASN_DB_PATH:-/data/GeoLite2-ASN.mmdb}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
+      SESSION_TTL_HOURS: "${SESSION_TTL_HOURS:-12}"
+      MAX_FAILED_LOGINS: "${MAX_FAILED_LOGINS:-5}"
+      LOCKOUT_MINUTES: "${LOCKOUT_MINUTES:-15}"
+      BOOTSTRAP_ADMIN_EMAIL: "${BOOTSTRAP_ADMIN_EMAIL:-admin@bsap.local}"
+      BOOTSTRAP_ADMIN_NAME: "${BOOTSTRAP_ADMIN_NAME:-Security Administrator}"
+      BOOTSTRAP_ADMIN_PASSWORD: "${BOOTSTRAP_ADMIN_PASSWORD:-ChangeMe-StrongPass-2026!}"
+      DEFAULT_RETENTION_DAYS: "${DEFAULT_RETENTION_DAYS:-90}"
+      RETENTION_INTERVAL_SECS: "${RETENTION_INTERVAL_SECS:-3600}"
+      SESSION_HEARTBEAT_TIMEOUT_SECS: "${SESSION_HEARTBEAT_TIMEOUT_SECS:-30}"
+      DEFAULT_WHATSAPP_NUMBER: "${DEFAULT_WHATSAPP_NUMBER:-}"
+      DEFAULT_WHATSAPP_MESSAGE: "${DEFAULT_WHATSAPP_MESSAGE:-Hello, I have completed the authorized browser security assessment.}"
+      MAP_TILE_URL: "${MAP_TILE_URL:-https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png}"
+      RUST_LOG: "${RUST_LOG:-bsap=info,tower_http=info}"
+    volumes:
+      - bsap_data:/data
+    networks:
+      - bsap_net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "1.0"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bsap", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  bsap_data:
+    driver: local
+
+networks:
+  bsap_net:
+    driver: bridge

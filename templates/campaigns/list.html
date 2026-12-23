@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+{% block title %}Campaigns — BSAP{% endblock %}
+{% block page_heading %}Campaign Management{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  {% if let Some(err) = flash_error %}
+  <div class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ err }}</div>
+  {% endif %}
+
+  {% if user.role.can_manage_campaigns() %}
+  <section class="panel p-5">
+    <h2 class="text-sm font-semibold text-ink mb-4">Create Assessment Campaign</h2>
+    <form method="post" action="/campaigns" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Campaign name</label>
+        <input name="name" type="text" required minlength="3" maxlength="120" class="field-input" placeholder="Q4 Corporate Browser Awareness Audit">
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Description (optional)</label>
+        <input name="description" type="text" maxlength="300" class="field-input" placeholder="Evaluate endpoint browser permissions and hygiene">
+      </div>
+
+      <div class="md:col-span-2">
+        <label class="block text-xs font-medium text-ink-muted mb-1">Participant authorization notice</label>
+        <textarea name="authorization_notice" rows="2" required class="field-input">This is an authorized internal browser security assessment conducted by the Information Security team to evaluate browser configuration and permission hygiene.</textarea>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 md:col-span-2">
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1" title="How long each assessment session URL remains valid before expiring (e.g., 72 hours = 3 days). Historical records remain preserved until retention expires.">
+            Session TTL (hours) <span class="text-ink-subtle cursor-help" title="Controls session link access window (e.g. 72h = 3 days). Separate from data retention.">ⓘ</span>
+          </label>
+          <input name="default_session_ttl_hours" type="number" min="1" max="2160" value="72" class="field-input tabular-nums">
+          <p class="mt-1 text-[11px] text-ink-subtle">Link access lifetime (e.g., 72h = 3 days). Expired links block new access but preserve history.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1" title="Maximum distinct assessment visits permitted per session link. Page reloads within the same visit do not increment the counter.">
+            Max Visits <span class="text-ink-subtle cursor-help" title="Counts distinct browser visits only; reloads do not consume visits.">ⓘ</span>
+          </label>
+          <input name="default_max_visits" type="number" min="1" max="50" value="3" class="field-input tabular-nums">
+          <p class="mt-1 text-[11px] text-ink-subtle">Distinct visits per link. Page reloads in the same browser session do not count again.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1" title="Optional campaign-specific data retention window in days. Leave empty to use the global retention policy.">
+            Retention Override (days) <span class="text-ink-subtle cursor-help" title="Optional: controls when historical assessment records are purged. Leave blank to inherit global policy.">ⓘ</span>
+          </label>
+          <input name="retention_days" type="number" min="1" max="3650" placeholder="Global ({{ global_retention_days }}d)" class="field-input tabular-nums">
+          <p class="mt-1 text-[11px] text-ink-subtle">Optional. Blank = global policy ({{ global_retention_days }} days). Controls record purge, not link expiry.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 md:col-span-2">
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1">WhatsApp redirect destination (optional, digits only e.g. 6281234567890)</label>
+          <input name="whatsapp_number" type="text" maxlength="20" class="field-input font-mono" placeholder="6281234567890">
+          <p class="mt-1 text-[11px] text-ink-subtle">Navigates to standard wa.me URL automatically after successful assessment completion.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-ink-muted mb-1">WhatsApp prefilled text (optional)</label>
+          <input name="whatsapp_message" type="text" maxlength="300" class="field-input" placeholder="Leave blank for clean wa.me link without prefilled text">
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-5 md:col-span-2 pt-1">
+        <label class="inline-flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" name="collect_geolocation" value="1" checked class="rounded border-slate-300">
+          <span>Geolocation assessment</span>
+        </label>
+        <label class="inline-flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" name="collect_camera_permission" value="1" checked class="rounded border-slate-300">
+          <span>Camera assessment</span>
+        </label>
+        <label class="inline-flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" name="activate_immediately" value="1" checked class="rounded border-slate-300">
+          <span>Activate immediately</span>
+        </label>
+      </div>
+
+      <div class="md:col-span-2 flex justify-end">
+        <button type="submit" class="btn-primary">Create Campaign</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  <!-- Search & Status Filter Bar -->
+  <section class="panel p-4">
+    <form method="get" action="/campaigns" class="flex flex-wrap items-center gap-3">
+      <input name="q" type="search" value="{{ search_query }}" placeholder="Search campaigns by name, slug, or description..." class="field-input flex-1 min-w-[220px]">
+      <select name="status" class="field-input w-40">
+        <option value="all" {% if status_filter == "all" %}selected{% endif %}>All statuses</option>
+        <option value="active" {% if status_filter == "active" %}selected{% endif %}>Active</option>
+        <option value="draft" {% if status_filter == "draft" %}selected{% endif %}>Draft</option>
+        <option value="paused" {% if status_filter == "paused" %}selected{% endif %}>Paused</option>
+        <option value="completed" {% if status_filter == "completed" %}selected{% endif %}>Completed</option>
+        <option value="archived" {% if status_filter == "archived" %}selected{% endif %}>Archived</option>
+      </select>
+      <button type="submit" class="btn-secondary text-xs px-3.5 py-2">Filter</button>
+      {% if !search_query.is_empty() || status_filter != "all" %}
+      <a href="/campaigns" class="text-xs text-ink-muted hover:text-ink underline">Reset</a>
+      {% endif %}
+    </form>
+  </section>
+
+  <!-- Campaigns Table -->
+  <section class="panel">
+    <div class="px-5 py-4 border-b border-line flex items-center justify-between">
+      <h2 class="text-sm font-semibold text-ink">Campaigns</h2>
+      <span class="text-xs text-ink-subtle tabular-nums">{{ campaigns.len() }} matching</span>
+    </div>
+
+    {% if campaigns.is_empty() %}
+    <div class="p-8 text-center text-sm text-ink-subtle">No campaigns match the current filter.</div>
+    {% else %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="bg-slate-50 border-b border-line font-medium text-ink-muted">
+          <tr>
+            <th class="px-4 py-3">Campaign</th>
+            <th class="px-4 py-3">Status</th>
+            <th class="px-4 py-3">Policy (TTL / Visits / Retention)</th>
+            <th class="px-4 py-3">Participants &amp; Sessions</th>
+            <th class="px-4 py-3">Created</th>
+            <th class="px-4 py-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {% for c in campaigns %}
+          <tr class="hover:bg-slate-50/70 align-top">
+            <td class="px-4 py-3">
+              <a href="/campaigns/{{ c.id }}" class="text-sm font-medium text-ink hover:text-brand hover:underline">{{ c.name }}</a>
+              {% if let Some(desc) = c.description %}
+              <div class="text-xs text-ink-subtle truncate max-w-sm mt-0.5">{{ desc }}</div>
+              {% endif %}
+              <div class="mt-1 space-x-1">
+                <span class="badge badge-neutral">Browser</span>
+                {% if c.collect_geolocation == 1 %}<span class="badge badge-brand">Geo</span>{% endif %}
+                {% if c.collect_camera_permission == 1 %}<span class="badge badge-brand">Camera</span>{% endif %}
+              </div>
+            </td>
+            <td class="px-4 py-3">
+              <span class="badge {% if c.status == "active" %}badge-granted{% else if c.status == "paused" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ c.status }}</span>
+            </td>
+            <td class="px-4 py-3 tabular-nums text-ink-muted space-y-0.5">
+              <div>TTL: <strong class="text-ink">{{ c.default_session_ttl_hours }}h</strong> · Max visits: <strong class="text-ink">{{ c.default_max_visits }}</strong></div>
+              <div>
+                Retention:
+                {% if let Some(rd) = c.retention_days %}
+                  <strong class="text-ink">{{ rd }}d</strong> (override)
+                {% else %}
+                  <span class="text-ink-subtle">{{ global_retention_days }}d (global)</span>
+                {% endif %}
+              </div>
+            </td>
+            <td class="px-4 py-3 tabular-nums text-ink-muted space-y-0.5">
+              <div>{{ c.distinct_participants }} participant(s) · {{ c.total_sessions }} session(s)</div>
+              <div class="text-[11px] text-ink-subtle">{{ c.active_sessions }} active · {{ c.completed_sessions }} completed · {{ c.revoked_sessions }} revoked</div>
+            </td>
+            <td class="px-4 py-3 tabular-nums text-ink-subtle whitespace-nowrap">{{ c.created_at|short_ts }}</td>
+            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+              <a href="/campaigns/{{ c.id }}" class="btn-secondary px-2.5 py-1 text-xs">Open</a>
+              {% if user.role.can_manage_campaigns() %}
+              <a href="/campaigns/{{ c.id }}/edit" class="btn-secondary px-2.5 py-1 text-xs">Edit</a>
+              {% endif %}
+              {% if user.role.is_admin() %}
+              <button type="button"
+                      data-open-delete-campaign
+                      data-campaign-id="{{ c.id }}"
+                      data-campaign-name="{{ c.name }}"
+                      data-campaign-sessions="{{ c.total_sessions }}"
+                      data-campaign-completed="{{ c.completed_sessions }}"
+                      class="btn-danger">
+                Delete
+              </button>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{% if user.role.is_admin() %}
+<!-- Delete / Archive Campaign Confirmation Modal -->
+<div id="delete-campaign-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+  <div class="panel max-w-lg w-full p-6 space-y-4">
+    <div class="flex items-start justify-between gap-4 border-b border-line pb-3">
+      <div>
+        <h3 class="text-base font-semibold text-ink">Delete or Archive Campaign</h3>
+        <p data-delete-name class="text-xs font-medium text-ink-muted mt-0.5"></p>
+      </div>
+      <button type="button" data-close-delete-modal class="text-xs text-ink-subtle hover:text-ink">Close</button>
+    </div>
+
+    <div class="rounded-md border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 leading-relaxed" data-delete-impact></div>
+
+    <div class="rounded-md border border-line bg-slate-50 p-3.5 text-xs text-ink-muted space-y-2">
+      <div class="font-medium text-ink">Safer Alternative: Archive Campaign</div>
+      <p>Archiving disables new participant access while preserving historical assessment records until the configured retention policy automatically expires them.</p>
+      <form data-delete-form-archive method="post" action="">
+        <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+        <input type="hidden" name="mode" value="archive">
+        <button type="submit" class="btn-secondary text-xs px-3 py-1.5">Archive Instead (Preserve History)</button>
+      </form>
+    </div>
+
+    <form data-delete-form-permanent method="post" action="" class="space-y-3 pt-2 border-t border-line">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+      <input type="hidden" name="mode" value="permanent">
+      <label class="flex items-start gap-2 text-xs text-ink cursor-pointer">
+        <input type="checkbox" data-delete-confirm-checkbox class="mt-0.5 rounded border-slate-300">
+        <span>I understand this will permanently delete the campaign, all sessions, and all assessment records in a single transaction.</span>
+      </label>
+      <div class="flex justify-end gap-2">
+        <button type="button" data-close-delete-modal class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+        <button type="submit" data-delete-submit-permanent disabled class="btn-danger px-3.5 py-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+          Permanently Delete Campaign
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

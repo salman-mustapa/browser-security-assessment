@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Analytics &amp; Reporting — BSAP{% endblock %}
+{% block page_heading %}Analytics, Geographic Map &amp; Reporting{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Filter & Export Bar -->
+  <section class="panel p-4 flex flex-wrap items-center justify-between gap-4">
+    <form method="get" action="/analytics" class="flex flex-wrap items-center gap-2.5">
+      <label for="campaign_id" class="text-xs font-medium text-ink-muted">Filter by campaign:</label>
+      <select id="campaign_id" name="campaign_id" class="field-input w-64 py-1.5 text-sm">
+        <option value="">All Campaigns</option>
+        {% for c in campaigns %}
+        <option value="{{ c.id }}" {% if selected_campaign_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn-secondary text-xs px-3 py-1.5">Apply</button>
+    </form>
+
+    <div class="flex items-center gap-2">
+      <a href="/reports/export.csv{% if !selected_campaign_id.is_empty() %}?campaign_id={{ selected_campaign_id }}{% endif %}" class="btn-primary text-xs px-3 py-1.5">Download CSV Report</a>
+      <a href="/reports/export.json{% if !selected_campaign_id.is_empty() %}?campaign_id={{ selected_campaign_id }}{% endif %}" class="btn-secondary text-xs px-3 py-1.5">Download JSON Report</a>
+    </div>
+  </section>
+
+  <!-- KPI & Breakdown Summary -->
+  {% include "dashboard/partials/overview.html" %}
+
+  <!-- Interactive Map -->
+  <section class="panel p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
+      <div>
+        <h2 class="text-sm font-semibold text-ink">Interactive Geographic Comparison</h2>
+        <p class="text-xs text-ink-subtle">Compare IP-derived network geolocation (amber dashed) against explicit browser GPS coordinates (cobalt blue + accuracy circle)</p>
+      </div>
+      <div class="flex items-center gap-4 text-xs text-ink-muted">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" checked data-map-toggle-ip="analytics-geo-map" class="rounded border-slate-300">
+          <span class="h-2.5 w-2.5 rounded-full bg-amber-600 inline-block"></span>
+          <span>IP Approximate</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" checked data-map-toggle-gps="analytics-geo-map" class="rounded border-slate-300">
+          <span class="h-2.5 w-2.5 rounded-full bg-brand inline-block"></span>
+          <span>Browser GPS</span>
+        </label>
+      </div>
+    </div>
+
+    <div id="analytics-geo-map"
+         data-geo-map
+         data-api-url="/api/analytics/geo{% if !selected_campaign_id.is_empty() %}?campaign_id={{ selected_campaign_id }}{% endif %}"
+         data-tile-url="{{ map_tile_url }}"
+         class="mt-4 h-96 w-full rounded border border-line bg-slate-100 z-0"></div>
+
+    <div data-map-counts="analytics-geo-map" class="mt-2.5 text-xs text-ink-subtle tabular-nums">
+      Loading geographic telemetry...
+    </div>
+  </section>
+</div>
+{% endblock %}

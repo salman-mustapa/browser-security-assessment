@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}{{ campaign.name }} — BSAP{% endblock %}
+{% block page_heading %}Campaign: {{ campaign.name }}{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  <!-- Campaign Header & Controls -->
+  <section class="panel p-5 flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-2.5">
+        <span class="badge {% if campaign.status == "active" %}badge-granted{% else if campaign.status == "paused" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ campaign.status }}</span>
+        <span class="text-xs font-mono text-ink-subtle">{{ campaign.slug }}</span>
+      </div>
+      <h1 class="mt-2 text-lg font-semibold text-ink">{{ campaign.name }}</h1>
+      {% if let Some(desc) = campaign.description %}
+      <p class="mt-1 text-sm text-ink-muted">{{ desc }}</p>
+      {% endif %}
+      <div class="mt-3 flex flex-wrap gap-3 text-xs text-ink-subtle tabular-nums">
+        <span>Created: <strong class="text-ink">{{ campaign.created_at|short_ts }}</strong></span>
+        <span>Session TTL: <strong class="text-ink">{{ campaign.default_session_ttl_hours }}h</strong></span>
+        <span>Max visits: <strong class="text-ink">{{ campaign.default_max_visits }}</strong></span>
+        <span>
+          Retention policy:
+          {% if let Some(rd) = campaign.retention_days %}
+            <strong class="text-ink">{{ rd }} days</strong> (campaign override)
+          {% else %}
+            <strong class="text-ink">{{ global_retention_days }} days</strong> (global default)
+          {% endif %}
+        </span>
+        {% if let Some(wa) = campaign.whatsapp_number %}
+        <span>WhatsApp redirect: <strong class="font-mono text-ink">wa.me/{{ wa }}</strong></span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="/reports/export.csv?campaign_id={{ campaign.id }}" class="btn-secondary text-xs px-3 py-1.5">Export CSV</a>
+      <a href="/reports/export.json?campaign_id={{ campaign.id }}" class="btn-secondary text-xs px-3 py-1.5">Export JSON</a>
+      {% if user.role.can_manage_campaigns() %}
+      <a href="/campaigns/{{ campaign.id }}/edit" class="btn-secondary text-xs px-3 py-1.5">Edit Campaign</a>
+      <form method="post" action="/campaigns/{{ campaign.id }}/status" class="inline-flex items-center gap-1.5">
+        <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+        <select name="status" class="field-input py-1 text-xs w-28">
+          <option value="draft" {% if campaign.status == "draft" %}selected{% endif %}>Draft</option>
+          <option value="active" {% if campaign.status == "active" %}selected{% endif %}>Active</option>
+          <option value="paused" {% if campaign.status == "paused" %}selected{% endif %}>Paused</option>
+          <option value="completed" {% if campaign.status == "completed" %}selected{% endif %}>Completed</option>
+          <option value="archived" {% if campaign.status == "archived" %}selected{% endif %}>Archived</option>
+        </select>
+        <button type="submit" class="btn-secondary text-xs px-2.5 py-1.5">Update</button>
+      </form>
+      {% endif %}
+      {% if user.role.is_admin() %}
+      <button type="button"
+              data-open-delete-campaign
+              data-campaign-id="{{ campaign.id }}"
+              data-campaign-name="{{ campaign.name }}"
+              data-campaign-sessions="{{ sessions.len() }}"
+              data-campaign-completed="{{ overview.completed_sessions }}"
+              class="btn-danger py-1.5">
+        Delete
+      </button>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Issue New Cryptographic Session URL -->
+  {% if user.role.can_manage_campaigns() %}
+  <section class="panel p-5">
+    <div class="mb-3">
+      <h2 class="text-sm font-semibold text-ink">Generate New Assessment Link</h2>
+      <p class="text-xs text-ink-subtle">Opening the link automatically runs browser checks, requests required permissions, displays a local camera preview, and streams updates here in real time.</p>
+    </div>
+    <form method="post" action="/campaigns/{{ campaign.id }}/sessions" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+      <div class="md:col-span-2">
+        <label class="block text-xs font-medium text-ink-muted mb-1">Participant (optional)</label>
+        <select name="participant_id" class="field-input">
+          <option value="">— Unassigned link —</option>
+          {% for p in participants %}
+          <option value="{{ p.id }}">{{ p.display_name }} ({{ p.identifier }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Expires in (hours)</label>
+        <input name="ttl_hours" type="number" min="1" max="2160" value="{{ campaign.default_session_ttl_hours }}" class="field-input tabular-nums">
+      </div>
+      <div class="flex gap-2">
+        <div class="w-24">
+          <label class="block text-xs font-medium text-ink-muted mb-1">Max visits</label>
+          <input name="max_visits" type="number" min="1" max="50" value="{{ campaign.default_max_visits }}" class="field-input tabular-nums">
+        </div>
+        <button type="submit" class="btn-primary flex-1">Generate Link</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  <!-- Live SSE-synchronized KPIs & Sessions Table -->
+  <div id="campaign-live-region"
+       data-refresh-on-sse
+       data-sse-campaign="{{ campaign.id }}"
+       hx-get="/campaigns/{{ campaign.id }}/partials/live"
+       hx-trigger="bsapRefresh from:this, every 30s"
+       hx-swap="innerHTML">
+    {% include "campaigns/partials/live.html" %}
+  </div>
+
+  <!-- Campaign Map -->
+  <section class="panel p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
+      <div>
+        <h2 class="text-sm font-semibold text-ink">Campaign Geographic Visualization (IP Approx vs. Live GPS)</h2>
+        <p class="text-xs text-ink-subtle">Amber dashed markers = IP approximate · Blue markers with circle = live authorized browser GPS</p>
+      </div>
+      <div data-map-counts="campaign-geo-map" class="text-xs text-ink-subtle tabular-nums">Loading...</div>
+    </div>
+    <div id="campaign-geo-map"
+         data-geo-map
+         data-api-url="/api/analytics/geo?campaign_id={{ campaign.id }}"
+         data-tile-url="{{ map_tile_url }}"
+         class="mt-4 h-72 w-full rounded border border-line bg-slate-100 z-0"></div>
+  </section>
+</div>
+
+{% if user.role.is_admin() %}
+<div id="delete-campaign-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+  <div class="panel max-w-lg w-full p-6 space-y-4">
+    <div class="flex items-start justify-between gap-4 border-b border-line pb-3">
+      <div>
+        <h3 class="text-base font-semibold text-ink">Delete or Archive Campaign</h3>
+        <p data-delete-name class="text-xs font-medium text-ink-muted mt-0.5"></p>
+      </div>
+      <button type="button" data-close-delete-modal class="text-xs text-ink-subtle hover:text-ink">Close</button>
+    </div>
+    <div class="rounded-md border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 leading-relaxed" data-delete-impact></div>
+    <div class="rounded-md border border-line bg-slate-50 p-3.5 text-xs text-ink-muted space-y-2">
+      <div class="font-medium text-ink">Safer Alternative: Archive Campaign</div>
+      <p>Archiving disables new session visits while retaining historical records until the retention policy expires them.</p>
+      <form data-delete-form-archive method="post" action="">
+        <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+        <input type="hidden" name="mode" value="archive">
+        <button type="submit" class="btn-secondary text-xs px-3 py-1.5">Archive Instead</button>
+      </form>
+    </div>
+    <form data-delete-form-permanent method="post" action="" class="space-y-3 pt-2 border-t border-line">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+      <input type="hidden" name="mode" value="permanent">
+      <label class="flex items-start gap-2 text-xs text-ink cursor-pointer">
+        <input type="checkbox" data-delete-confirm-checkbox class="mt-0.5 rounded border-slate-300">
+        <span>I understand this will permanently erase the campaign and all associated sessions and assessment data.</span>
+      </label>
+      <div class="flex justify-end gap-2">
+        <button type="button" data-close-delete-modal class="btn-secondary text-xs px-3 py-1.5">Cancel</button>
+        <button type="submit" data-delete-submit-permanent disabled class="btn-danger px-3.5 py-1.5 disabled:opacity-40 disabled:cursor-not-allowed">Permanently Delete</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

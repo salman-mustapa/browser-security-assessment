@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Users &amp; RBAC — BSAP{% endblock %}
+{% block page_heading %}User Management &amp; Role-Based Access Control{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+  {% if let Some(err) = flash_error %}
+  <div class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{{ err }}</div>
+  {% endif %}
+  {% if let Some(ok) = flash_success %}
+  <div class="rounded-md border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">{{ ok }}</div>
+  {% endif %}
+
+  <section class="panel p-5">
+    <h2 class="text-sm font-semibold text-ink mb-4">Create Staff Account</h2>
+    <form method="post" action="/admin/users" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Email</label>
+        <input name="email" type="email" required class="field-input" placeholder="assessor@corp.local">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Display name</label>
+        <input name="display_name" type="text" required class="field-input" placeholder="Alex Rivera">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Initial password</label>
+        <input name="password" type="password" required minlength="10" class="field-input" placeholder="Min 10 chars, Aa1">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-ink-muted mb-1">Role</label>
+        <select name="role" class="field-input">
+          <option value="assessor">Assessor</option>
+          <option value="viewer">Viewer (read-only)</option>
+          <option value="admin">Administrator</option>
+        </select>
+      </div>
+      <div>
+        <button type="submit" class="btn-primary w-full">Create User</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="px-5 py-4 border-b border-line flex items-center justify-between">
+      <h2 class="text-sm font-semibold text-ink">Platform Accounts</h2>
+      <span class="text-xs text-ink-subtle tabular-nums">{{ users.len() }} users</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-slate-50 border-b border-line text-xs font-medium text-ink-muted">
+          <tr>
+            <th class="px-5 py-3">User</th>
+            <th class="px-5 py-3">Role</th>
+            <th class="px-5 py-3">Status</th>
+            <th class="px-5 py-3">Last Login</th>
+            <th class="px-5 py-3 text-right">Update Access</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {% for u in users %}
+          <tr>
+            <td class="px-5 py-3">
+              <div class="font-medium text-ink">{{ u.display_name }}</div>
+              <div class="text-xs font-mono text-ink-subtle">{{ u.email }}</div>
+            </td>
+            <td class="px-5 py-3"><span class="badge badge-brand">{{ u.role }}</span></td>
+            <td class="px-5 py-3">
+              <span class="badge {% if u.is_active == 1 %}badge-granted{% else %}badge-denied{% endif %}">
+                {% if u.is_active == 1 %}active{% else %}disabled{% endif %}
+              </span>
+            </td>
+            <td class="px-5 py-3 text-xs tabular-nums text-ink-subtle">{{ u.last_login_at|opt_short_ts }}</td>
+            <td class="px-5 py-3 text-right">
+              <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-flex items-center gap-2">
+                <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+                <select name="role" class="field-input py-1 text-xs w-28">
+                  <option value="admin" {% if u.role == "admin" %}selected{% endif %}>Admin</option>
+                  <option value="assessor" {% if u.role == "assessor" %}selected{% endif %}>Assessor</option>
+                  <option value="viewer" {% if u.role == "viewer" %}selected{% endif %}>Viewer</option>
+                </select>
+                <label class="inline-flex items-center gap-1 text-xs text-ink-muted">
+                  <input type="checkbox" name="is_active" value="1" {% if u.is_active == 1 %}checked{% endif %} class="rounded border-slate-300">
+                  <span>Active</span>
+                </label>
+                <button type="submit" class="btn-secondary px-2.5 py-1 text-xs">Save</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

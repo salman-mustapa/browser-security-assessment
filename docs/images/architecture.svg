@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="1120" height="620" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#F1F5F9"/>
+    </linearGradient>
+    <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect width="1120" height="620" rx="18" fill="url(#bgGrad)" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header Banner -->
+  <rect x="24" y="20" width="1072" height="64" rx="12" fill="url(#headerGrad)"/>
+  <g transform="translate(42, 34)">
+    <rect width="36" height="36" rx="9" fill="#1D4ED8"/>
+    <path d="M18 6L29 10.5V19C29 25.8 24.5 30.8 18 32.8C11.5 30.8 7 25.8 7 19V10.5L18 6Z" fill="#EFF6FF" fill-opacity="0.18" stroke="#FFFFFF" stroke-width="1.8"/>
+    <circle cx="18" cy="19" r="3.6" fill="#38BDF8"/>
+  </g>
+  <text x="92" y="48" fill="#FFFFFF" font-size="18" font-weight="700">BSAP — Modular Monolith System Architecture</text>
+  <text x="92" y="68" fill="#94A3B8" font-size="12" font-weight="500">Rust · Axum 0.8 · Tokio · SQLite WAL (SQLx) · Askama + HTMX · Server-Sent Events · Hardened Docker</text>
+  <rect x="936" y="37" width="142" height="30" rx="8" fill="#0F766E" fill-opacity="0.25" stroke="#14B8A6" stroke-width="1"/>
+  <text x="1007" y="56" text-anchor="middle" fill="#5EEAD4" font-size="11.5" font-weight="600">Zero External DB</text>
+
+  <!-- Column 1: Clients -->
+  <text x="40" y="114" fill="#475569" font-size="11" font-weight="700" letter-spacing="1">CLIENTS &amp; BROWSERS</text>
+
+  <!-- Admin Console Card -->
+  <rect x="32" y="128" width="215" height="162" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="32" y="128" width="215" height="34" rx="12" fill="#EFF6FF"/>
+  <rect x="32" y="150" width="215" height="12" fill="#EFF6FF"/>
+  <text x="48" y="150" fill="#1D4ED8" font-size="12.5" font-weight="700">Assessor / Admin Browser</text>
+  <text x="48" y="182" fill="#0F172A" font-size="11.5" font-weight="600">• Dashboard &amp; Campaign CRUD</text>
+  <text x="48" y="202" fill="#475569" font-size="11">• Live SSE EventSource stream</text>
+  <text x="48" y="220" fill="#475569" font-size="11">• HTMX partial auto-refresh</text>
+  <text x="48" y="238" fill="#475569" font-size="11">• Leaflet Map (IP vs GPS)</text>
+  <text x="48" y="256" fill="#475569" font-size="11">• Live Camera Preview (opt-in)</text>
+  <text x="48" y="274" fill="#475569" font-size="11">• Profile, RBAC, CSV/JSON Export</text>
+
+  <!-- Participant Browser Card -->
+  <rect x="32" y="318" width="215" height="178" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="32" y="318" width="215" height="34" rx="12" fill="#F0FDFA"/>
+  <rect x="32" y="340" width="215" height="12" fill="#F0FDFA"/>
+  <text x="48" y="340" fill="#0F766E" font-size="12.5" font-weight="700">Participant Browser (/a/:tok)</text>
+  <text x="48" y="372" fill="#0F172A" font-size="11.5" font-weight="600">• Minimal Disclosure UI</text>
+  <text x="48" y="392" fill="#475569" font-size="11">• Explicit Consent + Live Opt-in</text>
+  <text x="48" y="410" fill="#475569" font-size="11">• Browser/UA/Screen Telemetry</text>
+  <text x="48" y="428" fill="#475569" font-size="11">• watchPosition() Live GPS</text>
+  <text x="48" y="446" fill="#475569" font-size="11">• getUserMedia() + Stop Control</text>
+  <text x="48" y="464" fill="#475569" font-size="11">• Heartbeat + sendBeacon()</text>
+  <text x="48" y="482" fill="#475569" font-size="11">• Post-Complete wa.me Redirect</text>
+
+  <!-- Column 2: Edge / Reverse Proxy -->
+  <text x="284" y="114" fill="#475569" font-size="11" font-weight="700" letter-spacing="1">EDGE / TLS</text>
+  <rect x="278" y="178" width="128" height="248" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="342" y="214" text-anchor="middle" fill="#0F172A" font-size="12" font-weight="700">HTTPS Ingress</text>
+  <text x="342" y="236" text-anchor="middle" fill="#475569" font-size="10.5">Cloudflare Tunnel</text>
+  <text x="342" y="253" text-anchor="middle" fill="#475569" font-size="10.5">Nginx / Caddy</text>
+  <line x1="296" y1="274" x2="388" y2="274" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="342" y="296" text-anchor="middle" fill="#1D4ED8" font-size="10.5" font-weight="600">TLS 1.3</text>
+  <text x="342" y="314" text-anchor="middle" fill="#475569" font-size="10">CF-Connecting-IP</text>
+  <text x="342" y="330" text-anchor="middle" fill="#475569" font-size="10">X-Forwarded-Proto</text>
+  <text x="342" y="346" text-anchor="middle" fill="#475569" font-size="10">HSTS + Secure</text>
+  <text x="342" y="362" text-anchor="middle" fill="#475569" font-size="10">Cookies</text>
+  <rect x="292" y="382" width="100" height="26" rx="6" fill="#F1F5F9"/>
+  <text x="342" y="399" text-anchor="middle" fill="#334155" font-size="10" font-weight="600">127.0.0.1:8844</text>
+
+  <!-- Arrows Clients -> Edge -->
+  <path d="M 247 215 L 274 265" fill="none" stroke="#1D4ED8" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 247 395 L 274 345" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#arrowTeal)"/>
+
+  <!-- Column 3 & 4: Hardened Docker Runtime Box -->
+  <rect x="438" y="102" width="656" height="492" rx="14" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.8"/>
+  <rect x="438" y="102" width="656" height="36" rx="14" fill="#EFF6FF"/>
+  <rect x="438" y="124" width="656" height="14" fill="#EFF6FF"/>
+  <text x="456" y="125" fill="#1E3A8A" font-size="12.5" font-weight="700">Hardened Docker Container  ·  Non-Root (uid 10001) · Read-Only FS · cap_drop: ALL · ~4 MB RAM</text>
+
+  <!-- Arrow Edge -> Container -->
+  <path d="M 406 302 L 434 302" fill="none" stroke="#475569" stroke-width="2.2" marker-end="url(#arrowSlate)"/>
+
+  <!-- Middleware Bar -->
+  <rect x="458" y="152" width="616" height="58" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="474" y="173" fill="#0F172A" font-size="11.5" font-weight="700">Tower &amp; Axum Security Layer</text>
+  <rect x="474" y="182" width="108" height="20" rx="5" fill="#DBEAFE"/>
+  <text x="528" y="196" text-anchor="middle" fill="#1E40AF" font-size="10" font-weight="600">Argon2id Auth</text>
+  <rect x="590" y="182" width="96" height="20" rx="5" fill="#DBEAFE"/>
+  <text x="638" y="196" text-anchor="middle" fill="#1E40AF" font-size="10" font-weight="600">CSRF Guard</text>
+  <rect x="694" y="182" width="104" height="20" rx="5" fill="#DBEAFE"/>
+  <text x="746" y="196" text-anchor="middle" fill="#1E40AF" font-size="10" font-weight="600">Rate Limiter</text>
+  <rect x="806" y="182" width="128" height="20" rx="5" fill="#DBEAFE"/>
+  <text x="870" y="196" text-anchor="middle" fill="#1E40AF" font-size="10" font-weight="600">CSP / HSTS / RBAC</text>
+  <rect x="942" y="182" width="118" height="20" rx="5" fill="#CCFBF1"/>
+  <text x="1001" y="196" text-anchor="middle" fill="#115E59" font-size="10" font-weight="600">Audit Logging</text>
+
+  <!-- Web Handlers + Services Row -->
+  <rect x="458" y="226" width="298" height="194" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="474" y="248" fill="#0F172A" font-size="12" font-weight="700">Axum Routers &amp; Domain Services</text>
+  <text x="474" y="270" fill="#334155" font-size="11">• Auth &amp; Profile (/login, /profile)</text>
+  <text x="474" y="290" fill="#334155" font-size="11">• Campaign CRUD &amp; Archive/Delete</text>
+  <text x="474" y="310" fill="#334155" font-size="11">• Atomic Distinct Visit Tracking</text>
+  <text x="474" y="330" fill="#334155" font-size="11">• Telemetry Ingestion (Browser/GPS/Cam)</text>
+  <text x="474" y="350" fill="#334155" font-size="11">• Askama Server-Side Templates</text>
+  <text x="474" y="370" fill="#334155" font-size="11">• CSV / JSON Reporting &amp; Export</text>
+  <text x="474" y="390" fill="#334155" font-size="11">• Optional Offline GeoLite2 Lookup</text>
+  <text x="474" y="408" fill="#0F766E" font-size="10.5" font-weight="600">Zero Node.js · Single Compiled Binary</text>
+
+  <!-- Realtime Tokio Runtime Box -->
+  <rect x="774" y="226" width="300" height="194" rx="10" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.3"/>
+  <text x="790" y="248" fill="#115E59" font-size="12" font-weight="700">Persistent Tokio Real-Time Engine</text>
+  <text x="790" y="270" fill="#134E4A" font-size="11" font-weight="600">1. EventBus (tokio::sync::broadcast)</text>
+  <text x="802" y="287" fill="#334155" font-size="10.5">Streams live session events to /events/stream</text>
+  <text x="790" y="311" fill="#134E4A" font-size="11" font-weight="600">2. MediaSignalHub (In-Memory Only)</text>
+  <text x="802" y="328" fill="#334155" font-size="10.5">WebRTC signaling + ephemeral frame relay</text>
+  <text x="802" y="344" fill="#0F766E" font-size="10" font-weight="600">Never writes images/video to disk or DB</text>
+  <text x="790" y="368" fill="#134E4A" font-size="11" font-weight="600">3. Background Workers</text>
+  <text x="802" y="385" fill="#334155" font-size="10.5">• Heartbeat timeout detector (10s tick)</text>
+  <text x="802" y="402" fill="#334155" font-size="10.5">• Retention policy cleanup scheduler</text>
+
+  <!-- Data Layer Box -->
+  <rect x="458" y="438" width="616" height="136" rx="10" fill="#0F172A"/>
+  <text x="476" y="463" fill="#FFFFFF" font-size="12.5" font-weight="700">Persistent Volume (/data/bsap.db) — SQLite WAL + SQLx Migrations</text>
+  <text x="476" y="484" fill="#94A3B8" font-size="11">PRAGMA journal_mode=WAL · PRAGMA foreign_keys=ON · Transactional Campaign Deletion</text>
+
+  <rect x="476" y="498" width="134" height="58" rx="7" fill="#1E293B" stroke="#334155"/>
+  <text x="488" y="517" fill="#38BDF8" font-size="10.5" font-weight="700">Identity &amp; Audit</text>
+  <text x="488" y="534" fill="#CBD5E1" font-size="10">users · auth_sessions</text>
+  <text x="488" y="548" fill="#CBD5E1" font-size="10">audit_logs · settings</text>
+
+  <rect x="622" y="498" width="144" height="58" rx="7" fill="#1E293B" stroke="#334155"/>
+  <text x="634" y="517" fill="#38BDF8" font-size="10.5" font-weight="700">Campaigns &amp; Links</text>
+  <text x="634" y="534" fill="#CBD5E1" font-size="10">campaigns · participants</text>
+  <text x="634" y="548" fill="#CBD5E1" font-size="10">assessment_sessions</text>
+
+  <rect x="778" y="498" width="138" height="58" rx="7" fill="#1E293B" stroke="#334155"/>
+  <text x="790" y="517" fill="#38BDF8" font-size="10.5" font-weight="700">Telemetry</text>
+  <text x="790" y="534" fill="#CBD5E1" font-size="10">browser_assessments</text>
+  <text x="790" y="548" fill="#CBD5E1" font-size="10">geo &amp; camera_checks</text>
+
+  <rect x="928" y="498" width="130" height="58" rx="7" fill="#1E293B" stroke="#334155"/>
+  <text x="940" y="517" fill="#5EEAD4" font-size="10.5" font-weight="700">Lifecycle</text>
+  <text x="940" y="534" fill="#CBD5E1" font-size="10">assessment_events</text>
+  <text x="940" y="548" fill="#CBD5E1" font-size="10">session_visits</text>
+
+  <!-- Footer Note -->
+  <text x="32" y="566" fill="#64748B" font-size="11" font-weight="600">Security &amp; Ethics Built-In:</text>
+  <text x="32" y="584" fill="#64748B" font-size="10.5">• Explicit consent required before permission prompts</text>
+  <text x="32" y="600" fill="#64748B" font-size="10.5">• Camera preview stops immediately on Stop/Close</text>
+</svg>

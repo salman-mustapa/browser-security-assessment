@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ campaign_name }}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script defer src="/static/js/assessment.js"></script>
+</head>
+<body class="bg-canvas text-ink min-h-screen flex items-center justify-center p-4 sm:p-5 antialiased">
+  <main id="assessment-root"
+        data-token="{{ token }}"
+        data-geo-enabled="{{ collect_geolocation }}"
+        data-camera-enabled="{{ collect_camera_permission }}"
+        class="w-full max-w-md panel p-6 sm:p-7 space-y-5 shadow-sm">
+
+    <!-- Minimal Header -->
+    <div class="flex items-center gap-3">
+      <div class="h-10 w-10 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+        <svg class="h-6 w-6" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M32 8L51 16V31C51 43.4 42.9 52.6 32 56C21.1 52.6 13 43.4 13 31V16L32 8Z" fill="#1D4ED8"/>
+          <circle cx="32" cy="31" r="7.5" stroke="#FFFFFF" stroke-width="3"/>
+          <circle cx="32" cy="31" r="2.6" fill="#38BDF8"/>
+        </svg>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-lg font-bold tracking-tight text-ink leading-snug truncate">{{ campaign_name }}</h1>
+        {% if let Some(name) = participant_name %}
+        <p class="text-xs text-ink-subtle truncate">{{ name }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Stage 1: Clear Disclosure & Explicit Consent -->
+    <section id="stage-consent" class="space-y-4">
+      <p class="text-sm text-ink-muted leading-relaxed">{{ authorization_notice }}</p>
+
+      <div class="rounded-md bg-slate-50 border border-line p-3.5 text-xs text-ink-muted space-y-1.5">
+        <div class="font-medium text-ink">Permissions requested by this assessment:</div>
+        {% if collect_geolocation %}
+        <div>• <strong>Location access</strong> while this assessment session is active.</div>
+        {% endif %}
+        {% if collect_camera_permission %}
+        <div>• <strong>Camera access</strong> to verify camera stream availability.</div>
+        {% endif %}
+        <div>• Access stops immediately when you click Stop, complete the assessment, or close this page.</div>
+      </div>
+
+      {% if collect_camera_permission %}
+      <label class="flex items-start gap-2.5 rounded-md border border-line p-3 cursor-pointer hover:bg-slate-50">
+        <input id="chk-live-video" type="checkbox" class="mt-0.5 rounded border-slate-300">
+        <span class="text-xs text-ink leading-snug">
+          I explicitly authorize <strong>live camera preview transmission</strong> to the assessment coordinator while this session is active.
+        </span>
+      </label>
+      {% endif %}
+
+      <button id="btn-accept" type="button" class="btn-primary w-full">
+        Accept &amp; Start Assessment
+      </button>
+    </section>
+
+    <!-- Stage 2: Minimal Active Assessment State -->
+    <section id="stage-active" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="pill-status" class="badge badge-prompt">In progress...</span>
+        {% if collect_geolocation %}
+        <span id="pill-geo" class="badge badge-neutral">Location: requesting</span>
+        {% endif %}
+        {% if collect_camera_permission %}
+        <span id="pill-cam" class="badge badge-neutral">Camera: requesting</span>
+        {% endif %}
+      </div>
+
+      <p id="active-message" class="text-sm text-ink-muted">
+        Assessment in progress. Please wait...
+      </p>
+
+      {% if collect_camera_permission %}
+      <div id="local-preview-box" class="hidden space-y-2">
+        <div class="relative rounded-md overflow-hidden border border-line bg-slate-900 aspect-video">
+          <video id="camera-preview" autoplay playsinline muted class="w-full h-full object-cover"></video>
+          <span id="live-indicator" class="hidden absolute top-2 left-2 rounded bg-red-700/90 px-2 py-0.5 text-[11px] font-medium text-white">
+            LIVE · Camera Shared
+          </span>
+        </div>
+        <button id="btn-stop-cam" type="button" class="btn-danger w-full py-2">Stop Camera</button>
+      </div>
+      {% endif %}
+
+      <div id="retry-actions" class="hidden flex flex-wrap gap-2">
+        {% if collect_geolocation %}
+        <button id="btn-retry-geo" type="button" class="hidden btn-secondary text-xs flex-1">Retry Location</button>
+        {% endif %}
+        {% if collect_camera_permission %}
+        <button id="btn-retry-cam" type="button" class="hidden btn-secondary text-xs flex-1">Retry Camera</button>
+        {% endif %}
+      </div>
+
+      <button id="btn-finish" type="button" disabled class="btn-primary w-full">
+        Complete Assessment
+      </button>
+    </section>
+
+    <!-- Stage 3: Simple Completion State + Optional WhatsApp Contact -->
+    <section id="stage-complete" class="hidden space-y-4">
+      <div class="rounded-md border border-teal-200 bg-teal-50 p-4 space-y-1">
+        <div class="text-sm font-semibold text-teal-900">Assessment Complete</div>
+        <p class="text-xs text-teal-800">
+          Thank you. Location and camera access have been stopped.
+        </p>
+      </div>
+
+      {% if let Some(wa) = whatsapp_url %}
+      <p id="wa-redirect-note" class="text-xs text-ink-muted">
+        Redirecting to WhatsApp... If automatic navigation does not open, use the button below.
+      </p>
+      <a id="btn-whatsapp"
+         href="{{ wa }}"
+         rel="noopener noreferrer"
+         class="btn-primary w-full bg-teal-700 hover:bg-teal-800">
+        Continue to WhatsApp
+      </a>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

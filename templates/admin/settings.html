@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Retention &amp; Policy — BSAP{% endblock %}
+{% block page_heading %}Data Retention &amp; Security Posture{% endblock %}
+
+{% block content %}
+<div class="space-y-6 max-w-3xl">
+  {% if let Some(msg) = flash_message %}
+  <div class="rounded-md border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">{{ msg }}</div>
+  {% endif %}
+
+  <section class="panel p-6">
+    <h2 class="text-sm font-semibold text-ink">Configurable Data Retention Policy</h2>
+    <p class="mt-1 text-xs text-ink-muted">
+      Assessment results and timeline events older than the retention window are automatically purged by the background retention worker. Individual campaigns may set a custom override.
+    </p>
+
+    <form method="post" action="/admin/settings/retention" class="mt-4 flex flex-wrap items-end gap-3">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+      <div>
+        <label for="default_retention_days" class="block text-xs font-medium text-ink-muted mb-1">Default retention window (days)</label>
+        <input id="default_retention_days" name="default_retention_days" type="number" min="1" max="3650" value="{{ default_retention_days }}" class="field-input w-44 tabular-nums">
+      </div>
+      <button type="submit" class="btn-primary">Save Retention Policy</button>
+    </form>
+
+    <form method="post" action="/admin/settings/run-retention" class="mt-5 pt-4 border-t border-line flex items-center justify-between gap-4">
+      <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+      <div class="text-xs text-ink-muted">Manually run session expiration, stale auth-session cleanup, and retention purge now.</div>
+      <button type="submit" class="btn-secondary text-xs px-3 py-1.5 shrink-0">Run Maintenance Cycle</button>
+    </form>
+  </section>
+
+  <section class="panel p-6">
+    <h2 class="text-sm font-semibold text-ink pb-3 border-b border-line">Runtime Security Configuration</h2>
+    <dl class="mt-3 space-y-2.5 text-sm">
+      <div class="flex items-center justify-between">
+        <dt class="text-ink-muted">Secure Cookie Flag (HTTPS / HSTS)</dt>
+        <dd><span class="badge {% if cookie_secure %}badge-granted{% else %}badge-prompt{% endif %}">{% if cookie_secure %}Enabled (__Host-){% else %}Local HTTP mode{% endif %}</span></dd>
+      </div>
+      <div class="flex items-center justify-between">
+        <dt class="text-ink-muted">Trusted Reverse Proxy Headers</dt>
+        <dd><span class="badge badge-neutral">{% if trust_proxy_headers %}Enabled{% else %}Disabled (direct peer IP){% endif %}</span></dd>
+      </div>
+      <div class="flex items-center justify-between">
+        <dt class="text-ink-muted">Offline MaxMind GeoIP MMDB</dt>
+        <dd><span class="badge {% if geoip_loaded %}badge-granted{% else %}badge-neutral{% endif %}">{% if geoip_loaded %}Loaded{% else %}Not mounted (network classification only){% endif %}</span></dd>
+      </div>
+    </dl>
+  </section>
+</div>
+{% endblock %}

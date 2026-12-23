@@ -1,0 +1,100 @@
+{% if recent_sessions.is_empty() %}
+<div class="p-8 text-center text-sm text-ink-subtle">
+  No assessment sessions yet. Open <a href="/campaigns" class="text-brand font-medium hover:underline">Campaigns</a> to create a campaign and issue your first assessment link.
+</div>
+{% else %}
+<div class="overflow-x-auto">
+  <table class="w-full text-left text-xs">
+    <thead class="bg-slate-50 border-b border-line font-medium text-ink-muted">
+      <tr>
+        <th class="px-4 py-3">Participant &amp; Connection</th>
+        <th class="px-4 py-3">Browser &amp; IP</th>
+        <th class="px-4 py-3">Live Authorized Location</th>
+        <th class="px-4 py-3">Camera Permission &amp; Stream</th>
+        <th class="px-4 py-3">Last Activity</th>
+        <th class="px-4 py-3 text-right">Actions</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-line">
+      {% for s in recent_sessions %}
+      <tr class="hover:bg-slate-50/70 align-top">
+        <td class="px-4 py-3">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            {% if s.connection_status == "connected" %}
+              <span class="badge badge-granted">● connected</span>
+            {% else if s.connection_status == "disconnected" %}
+              <span class="badge badge-neutral">disconnected</span>
+            {% else %}
+              <span class="badge badge-neutral">idle</span>
+            {% endif %}
+            <span class="badge {% if s.status == "completed" %}badge-granted{% else if s.status == "revoked" || s.status == "incomplete" %}badge-denied{% else if s.status == "in_progress" %}badge-prompt{% else if s.status == "pending" %}badge-brand{% else %}badge-neutral{% endif %}">{{ s.status }}</span>
+          </div>
+          <div class="mt-1 font-medium text-ink">
+            <a href="/campaigns/{{ s.campaign_id }}" class="hover:text-brand hover:underline">{{ s.campaign_name }}</a>
+          </div>
+          <div class="text-[11px] text-ink-subtle tabular-nums">
+            {% if let Some(name) = s.participant_name %}{{ name }}{% else %}Unassigned{% endif %}
+            · {{ s.visit_count }}/{{ s.max_visits }} visits ({{ s.remaining_visits() }} left)
+          </div>
+          <div class="text-[11px] text-ink-subtle tabular-nums">Exp: {{ s.expires_at|short_ts }}</div>
+        </td>
+
+        <td class="px-4 py-3">
+          {% if let Some(br) = s.browser_name %}
+            <div class="font-medium text-ink">{{ br }} {{ s.browser_version.as_deref().unwrap_or("") }}</div>
+            <div class="text-[11px] text-ink-subtle">{{ s.os_name.as_deref().unwrap_or("—") }} · {{ s.device_category.as_deref().unwrap_or("—") }}</div>
+          {% else %}
+            <span class="text-ink-subtle">Awaiting visit</span>
+          {% endif %}
+          {% if let Some(ip) = s.ip_address %}
+            <div class="mt-1 font-mono text-[11px] text-ink">{{ ip }} <span class="text-ink-subtle">({{ s.ip_network_type.as_deref().unwrap_or("—") }})</span></div>
+          {% endif %}
+        </td>
+
+        <td class="px-4 py-3">
+          {% if let Some(geo) = s.geo_outcome %}
+            <span class="badge {% if geo == "granted" %}badge-granted{% else if geo == "denied" %}badge-denied{% else if geo == "dismissed" || geo == "timeout" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ geo }}</span>
+            {% if let Some(lat) = s.gps_latitude %}
+              {% if let Some(lon) = s.gps_longitude %}
+              <div class="font-mono text-[11px] text-brand mt-1">{{ lat }}, {{ lon }}</div>
+              <div class="text-[11px] text-ink-subtle tabular-nums">
+                {% if let Some(acc) = s.gps_accuracy_m %}±{{ acc }}m{% endif %}
+                {% if let Some(ts) = s.geo_updated_at %} · {{ ts|short_ts }}{% endif %}
+              </div>
+              {% endif %}
+            {% endif %}
+          {% else %}
+            <span class="text-ink-subtle">Pending</span>
+          {% endif %}
+        </td>
+
+        <td class="px-4 py-3">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            {% if let Some(cam) = s.camera_outcome %}
+              <span class="badge {% if cam == "granted" %}badge-granted{% else if cam == "denied" %}badge-denied{% else if cam == "dismissed" || cam == "in_use" %}badge-prompt{% else %}badge-neutral{% endif %}">perm: {{ cam }}</span>
+            {% else %}
+              <span class="badge badge-neutral">perm: pending</span>
+            {% endif %}
+            <span class="badge {% if s.camera_stream_status == "active" %}badge-brand{% else if s.camera_stream_status == "error" %}badge-denied{% else %}badge-neutral{% endif %}">stream: {{ s.camera_stream_status }}</span>
+          </div>
+          {% if let Some(w) = s.camera_stream_width %}
+            {% if let Some(h) = s.camera_stream_height %}
+            <div class="mt-1 text-[11px] text-ink-subtle tabular-nums">{{ w }}×{{ h }} local preview</div>
+            {% endif %}
+          {% endif %}
+        </td>
+
+        <td class="px-4 py-3 tabular-nums text-[11px] text-ink-muted whitespace-nowrap">
+          {{ s.last_activity_at|opt_short_ts }}
+        </td>
+
+        <td class="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+          <button type="button" data-copy-path="/a/{{ s.access_token }}" class="btn-secondary px-2 py-1 text-xs">Copy Link</button>
+          <a href="/sessions/{{ s.id }}" class="btn-secondary px-2 py-1 text-xs">Live Detail</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}

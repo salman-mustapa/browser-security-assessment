@@ -1,0 +1,160 @@
+<div class="space-y-6">
+  <!-- Session Summary Header -->
+  <section class="panel p-5 flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        {% if session.connection_status == "connected" %}
+          <span class="badge badge-granted">● Connected</span>
+        {% else if session.connection_status == "disconnected" %}
+          <span class="badge badge-neutral">Disconnected</span>
+        {% else %}
+          <span class="badge badge-neutral">Idle</span>
+        {% endif %}
+        <span class="badge {% if session.status == "completed" %}badge-granted{% else if session.status == "revoked" || session.status == "incomplete" %}badge-denied{% else if session.status == "in_progress" %}badge-prompt{% else if session.status == "pending" %}badge-brand{% else %}badge-neutral{% endif %}">{{ session.status }}</span>
+        <span class="badge {% if session.camera_stream_status == "active" %}badge-brand{% else if session.camera_stream_status == "error" %}badge-denied{% else %}badge-neutral{% endif %}">Camera stream: {{ session.camera_stream_status }}</span>
+        <a href="/campaigns/{{ session.campaign_id }}" class="text-sm font-semibold text-ink hover:text-brand hover:underline">{{ session.campaign_name }}</a>
+      </div>
+      <div class="mt-2 text-xs text-ink-muted space-y-1">
+        <div>
+          Participant:
+          <span class="font-medium text-ink">
+            {% if let Some(name) = session.participant_name %}{{ name }}{% else %}Unassigned{% endif %}
+          </span>
+          {% if let Some(ident) = session.participant_identifier %}
+          <span class="font-mono text-ink-subtle">({{ ident }})</span>
+          {% endif %}
+        </div>
+        <div class="tabular-nums">
+          Visits: {{ session.visit_count }} / {{ session.max_visits }} · Last activity: {{ session.last_activity_at|opt_short_ts }} · Last heartbeat: {{ session.last_heartbeat_at|opt_short_ts }}
+        </div>
+        <div class="tabular-nums text-ink-subtle">
+          Created: {{ session.created_at|short_ts }} · Expires: {{ session.expires_at|short_ts }}
+        </div>
+        {% if let Some(reason) = session.revocation_reason %}
+        <div class="text-red-700">Revocation reason: {{ reason }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button type="button" data-copy-path="/a/{{ session.access_token }}" class="btn-secondary text-xs px-3 py-1.5">Copy Assessment URL</button>
+      {% if user.role.can_manage_campaigns() && session.status != "revoked" && session.status != "completed" %}
+      <form method="post" action="/sessions/{{ session.id }}/revoke" class="inline">
+        <input type="hidden" name="_csrf" value="{{ user.csrf_token }}">
+        <input type="hidden" name="redirect_to" value="/sessions/{{ session.id }}">
+        <button type="submit" class="btn-danger">Revoke Session</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Browser, Live Geolocation & Camera Assessment Results -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <!-- Browser & IP Network -->
+    <section class="panel p-5">
+      <h2 class="text-sm font-semibold text-ink pb-3 border-b border-line">Browser &amp; IP Network</h2>
+      {% if let Some(b) = browser %}
+      <dl class="mt-3 space-y-2 text-xs">
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Browser</dt><dd class="font-medium text-ink text-right">{{ b.browser_name }} {{ b.browser_version.as_deref().unwrap_or("") }}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Operating system</dt><dd class="font-medium text-ink text-right">{{ b.os_name }} {{ b.os_version.as_deref().unwrap_or("") }}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Device category</dt><dd class="font-medium text-ink text-right">{{ b.device_category }}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Screen</dt><dd class="tabular-nums text-ink text-right">{% if let Some(w) = b.screen_width %}{{ w }}×{% if let Some(h) = b.screen_height %}{{ h }}{% else %}?{% endif %}{% else %}—{% endif %}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Language / TZ</dt><dd class="text-ink text-right">{{ b.language.as_deref().unwrap_or("—") }} · {{ b.timezone.as_deref().unwrap_or("—") }}</dd></div>
+        <div class="flex justify-between gap-2 pt-2 border-t border-line"><dt class="text-ink-subtle">IP address</dt><dd class="font-mono text-ink text-right">{{ b.ip_address }} ({{ b.ip_network_type }})</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Network / Org</dt><dd class="text-ink text-right">{{ b.ip_org.as_deref().unwrap_or("—") }}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">IP approx location</dt><dd class="text-ink text-right">{{ b.ip_city.as_deref().unwrap_or("—") }}, {{ b.ip_country_name.as_deref().unwrap_or("—") }}</dd></div>
+        <div class="pt-2 border-t border-line">
+          <dt class="text-ink-subtle mb-1">User-Agent</dt>
+          <dd class="font-mono text-[11px] text-ink-muted break-all bg-slate-50 p-2 rounded border border-line">{{ b.user_agent }}</dd>
+        </div>
+      </dl>
+      {% else %}
+      <p class="mt-4 text-xs text-ink-subtle">No browser assessment recorded yet.</p>
+      {% endif %}
+    </section>
+
+    <!-- Live Geolocation Assessment -->
+    <section class="panel p-5">
+      <h2 class="text-sm font-semibold text-ink pb-3 border-b border-line">Live Geolocation Assessment</h2>
+      {% if let Some(g) = geolocation %}
+      <dl class="mt-3 space-y-2 text-xs">
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Outcome</dt><dd><span class="badge {% if g.outcome == "granted" %}badge-granted{% else if g.outcome == "denied" %}badge-denied{% else if g.outcome == "dismissed" || g.outcome == "timeout" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ g.outcome }}</span></dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">API supported</dt><dd class="text-ink">{% if g.api_supported == 1 %}Yes{% else %}No{% endif %}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Initial permission</dt><dd class="text-ink">{{ g.initial_permission_state }}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Coordinate source</dt><dd class="font-mono text-ink">{{ g.source_type }}</dd></div>
+        {% if let Some(lat) = g.gps_latitude %}
+        {% if let Some(lon) = g.gps_longitude %}
+        <div class="flex justify-between gap-2 pt-2 border-t border-line"><dt class="text-ink-subtle">Latest authorized GPS</dt><dd class="font-mono text-brand">{{ lat }}, {{ lon }}</dd></div>
+        {% endif %}
+        {% endif %}
+        {% if let Some(acc) = g.gps_accuracy_m %}
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">GPS accuracy</dt><dd class="tabular-nums text-ink">±{{ acc }} m</dd></div>
+        {% endif %}
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Last updated</dt><dd class="tabular-nums text-ink">{{ g.recorded_at|short_ts }}</dd></div>
+        {% if let Some(ms) = g.response_ms %}
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Prompt latency</dt><dd class="tabular-nums text-ink">{{ ms }} ms</dd></div>
+        {% endif %}
+      </dl>
+      {% else %}
+      <p class="mt-4 text-xs text-ink-subtle">Geolocation permission not evaluated yet.</p>
+      {% endif %}
+    </section>
+
+    <!-- Camera Permission & Stream Status -->
+    <section class="panel p-5">
+      <h2 class="text-sm font-semibold text-ink pb-3 border-b border-line">Camera Permission &amp; Stream Status</h2>
+      {% if let Some(c) = camera %}
+      <dl class="mt-3 space-y-2 text-xs">
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Permission outcome</dt><dd><span class="badge {% if c.outcome == "granted" %}badge-granted{% else if c.outcome == "denied" %}badge-denied{% else if c.outcome == "dismissed" || c.outcome == "in_use" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ c.outcome }}</span></dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Live stream state</dt><dd><span class="badge {% if session.camera_stream_status == "active" %}badge-brand{% else if session.camera_stream_status == "error" %}badge-denied{% else %}badge-neutral{% endif %}">{{ session.camera_stream_status }}</span></dd></div>
+        {% if let Some(w) = c.stream_width %}
+        {% if let Some(h) = c.stream_height %}
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Verified preview resolution</dt><dd class="tabular-nums text-ink">{{ w }}×{{ h }}</dd></div>
+        {% endif %}
+        {% endif %}
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">API supported</dt><dd class="text-ink">{% if c.api_supported == 1 %}Yes{% else %}No{% endif %}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Secure context</dt><dd class="text-ink">{% if c.is_secure_context == 1 %}HTTPS / Localhost{% else %}Insecure HTTP{% endif %}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Camera device count</dt><dd class="tabular-nums text-ink">{% if let Some(cnt) = c.camera_device_count %}{{ cnt }}{% else %}Unknown{% endif %}</dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Initial permission</dt><dd class="text-ink">{{ c.initial_permission_state }}</dd></div>
+        {% if let Some(err) = c.error_name %}
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Browser error</dt><dd class="font-mono text-ink">{{ err }}</dd></div>
+        {% endif %}
+      </dl>
+      <p class="mt-4 pt-3 border-t border-line text-[11px] text-ink-subtle">
+        Privacy policy enforced: local camera preview runs strictly on participant's device. Zero images or video are transmitted to the server.
+      </p>
+      {% else %}
+      <p class="mt-4 text-xs text-ink-subtle">Camera permission not evaluated yet.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Real-Time Session Event Timeline -->
+  <section class="panel p-5">
+    <div class="flex items-center justify-between pb-3 border-b border-line">
+      <h2 class="text-sm font-semibold text-ink">Real-Time Session Timeline</h2>
+      <span class="text-xs text-ink-subtle tabular-nums">{{ timeline.len() }} event(s)</span>
+    </div>
+    {% if timeline.is_empty() %}
+    <p class="mt-4 text-xs text-ink-subtle">No events logged for this session yet.</p>
+    {% else %}
+    <ol class="mt-4 space-y-3 border-l-2 border-line ml-2 pl-5">
+      {% for evt in timeline %}
+      <li class="relative">
+        <span class="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full {% if evt.event_type == "session_completed" || evt.event_type == "camera_stream_started" %}bg-teal-600{% else if evt.event_type == "session_disconnected" || evt.event_type == "session_revoked" || evt.event_type == "session_incomplete" %}bg-red-600{% else %}bg-brand{% endif %} ring-4 ring-surface"></span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="badge badge-neutral font-mono">{{ evt.event_type }}</span>
+            <span class="text-sm text-ink">{{ evt.summary }}</span>
+          </div>
+          <span class="text-xs text-ink-subtle tabular-nums">{{ evt.created_at|short_ts }}</span>
+        </div>
+        {% if let Some(ip) = evt.ip_address %}
+        <div class="mt-1 text-xs font-mono text-ink-subtle">Source IP: {{ ip }}</div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </section>
+</div>

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Audit Logs — BSAP{% endblock %}
+{% block page_heading %}Security &amp; Administrative Audit Log{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <div class="px-5 py-4 border-b border-line flex items-center justify-between">
+    <div>
+      <h2 class="text-sm font-semibold text-ink">Immutable Audit Trail</h2>
+      <p class="text-xs text-ink-subtle">Latest 200 authentication, RBAC, campaign, revocation, export, and retention events</p>
+    </div>
+    <span class="text-xs text-ink-subtle tabular-nums">{{ logs.len() }} entries</span>
+  </div>
+
+  {% if logs.is_empty() %}
+  <div class="p-8 text-center text-sm text-ink-subtle">No audit entries recorded yet.</div>
+  {% else %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs">
+      <thead class="bg-slate-50 border-b border-line font-medium text-ink-muted">
+        <tr>
+          <th class="px-4 py-3">Timestamp</th>
+          <th class="px-4 py-3">Actor</th>
+          <th class="px-4 py-3">Action</th>
+          <th class="px-4 py-3">Outcome</th>
+          <th class="px-4 py-3">Target</th>
+          <th class="px-4 py-3">IP</th>
+          <th class="px-4 py-3">Details</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-line">
+        {% for log in logs %}
+        <tr class="hover:bg-slate-50/70">
+          <td class="px-4 py-2.5 tabular-nums text-ink-subtle whitespace-nowrap">{{ log.created_at|short_ts }}</td>
+          <td class="px-4 py-2.5">
+            <div class="font-medium text-ink">{{ log.actor_email.as_deref().unwrap_or("system") }}</div>
+            {% if let Some(role) = log.actor_role %}
+            <div class="text-[11px] text-ink-subtle">{{ role }}</div>
+            {% endif %}
+          </td>
+          <td class="px-4 py-2.5 font-mono text-ink">{{ log.action }}</td>
+          <td class="px-4 py-2.5">
+            <span class="badge {% if log.outcome == "success" %}badge-granted{% else if log.outcome == "denied" %}badge-prompt{% else %}badge-denied{% endif %}">{{ log.outcome }}</span>
+          </td>
+          <td class="px-4 py-2.5 font-mono text-ink-muted">
+            {{ log.target_type.as_deref().unwrap_or("—") }}{% if let Some(tid) = log.target_id %}:{{ tid }}{% endif %}
+          </td>
+          <td class="px-4 py-2.5 font-mono text-ink-subtle">{{ log.ip_address.as_deref().unwrap_or("—") }}</td>
+          <td class="px-4 py-2.5 font-mono text-[11px] text-ink-muted max-w-xs truncate">{{ log.details_json.as_deref().unwrap_or("") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} — Browser Security Assessment Platform</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="bg-canvas text-ink min-h-screen flex items-center justify-center p-4 sm:p-6 antialiased">
+  <div class="max-w-lg w-full panel p-6 sm:p-8 shadow-sm">
+    <div class="flex items-center gap-3 mb-4">
+      <div class="h-9 w-9 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+        <svg class="h-5 w-5" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path d="M32 8L51 16V31C51 43.4 42.9 52.6 32 56C21.1 52.6 13 43.4 13 31V16L32 8Z" fill="#1D4ED8"/>
+          <circle cx="32" cy="31" r="7.5" stroke="#FFFFFF" stroke-width="3"/>
+          <circle cx="32" cy="31" r="2.6" fill="#38BDF8"/>
+        </svg>
+      </div>
+      <span class="badge badge-neutral">Assessment Status</span>
+    </div>
+    <h1 class="text-xl font-semibold text-ink">{{ title }}</h1>
+    <p class="mt-2 text-sm text-ink-muted leading-relaxed">{{ description }}</p>
+    <p class="mt-5 pt-4 border-t border-line text-xs text-ink-subtle">
+      If you believe you need a new assessment link, please contact your security assessment coordinator.
+    </p>
+  </div>
+</body>
+</html>
