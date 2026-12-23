@@ -672,6 +672,13 @@ pub async fn record_camera_assessment(
     };
 
     db::assessments::insert_camera_assessment(pool, &row).await?;
+    if outcome == "granted"
+        && ctx.campaign.camera_enabled()
+        && ctx.session.consent_accepted_at.is_some()
+        && ctx.session.live_video_authorized == 0
+    {
+        db::sessions::set_consent_and_live_video(pool, &ctx.session.id, true, &now).await?;
+    }
     db::sessions::update_camera_stream_status(pool, &ctx.session.id, stream_status, &now).await?;
 
     if outcome != "granted" {

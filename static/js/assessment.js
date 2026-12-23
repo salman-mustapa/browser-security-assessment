@@ -56,7 +56,7 @@
 
     var state = {
       consentAccepted: initialConsentAccepted,
-      liveVideoAuthorized: camEnabled && (initialLiveVideoAuthorized || camEnabled),
+      liveVideoAuthorized: camEnabled && initialLiveVideoAuthorized,
       workflowRunning: false,
       runSeq: 0,
       browserDone: false,
@@ -1411,7 +1411,8 @@
       showStage("loading");
       setLoadingMessage("Initializing session...");
 
-      var initSessionP = state.consentAccepted
+      var needConsentSync = !state.consentAccepted || (camEnabled && !state.liveVideoAuthorized);
+      var initSessionP = !needConsentSync
         ? Promise.resolve()
         : postJsonWithRetry(
             "/consent",
@@ -1540,7 +1541,7 @@
           }
 
           state.consentAccepted = Boolean(srv.consent_accepted);
-          state.liveVideoAuthorized = camEnabled && (Boolean(srv.live_video_authorized) || camEnabled);
+          state.liveVideoAuthorized = camEnabled && Boolean(srv.live_video_authorized);
           if (srv.whatsapp_url && !whatsappUrl) whatsappUrl = srv.whatsapp_url;
 
           if (!state.consentAccepted) {
@@ -1551,6 +1552,22 @@
 
           showStage("active");
 
+          var syncVideoConsentP =
+            camEnabled && !state.liveVideoAuthorized
+              ? postJsonWithRetry(
+                  "/consent",
+                  {
+                    live_video_authorized: true,
+                    disclosure_version: disclosureVersion
+                  },
+                  1
+                )
+                  .then(function () {
+                    state.liveVideoAuthorized = true;
+                  })
+                  .catch(function () {})
+              : Promise.resolve();
+
           var visP =
             document.visibilityState === "visible"
               ? postJson("/visibility", { state: "visible", reason: triggerReason }).catch(
@@ -1558,7 +1575,7 @@
                 )
               : Promise.resolve();
 
-          return visP
+          return Promise.all([syncVideoConsentP, visP])
             .then(function () {
               return state.browserDone ? Promise.resolve() : runBrowserCheck().catch(function () {});
             })

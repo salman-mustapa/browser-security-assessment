@@ -1417,6 +1417,22 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
         .await;
     assert_eq!(pre_hb.status(), StatusCode::OK);
 
+    // First record consent with live_video_authorized=false (simulating an older/desynced session),
+    // then upgrade via /consent with live_video_authorized=true and verify admin WebRTC request succeeds (200 OK).
+    let old_consent = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/consent"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "live_video_authorized": false }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(old_consent.status(), StatusCode::OK);
+
     // Accept consent with live video
     let consent = app
         .send(
@@ -1431,6 +1447,19 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
         )
         .await;
     assert_eq!(consent.status(), StatusCode::OK);
+
+    let admin_req = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/sessions/{session_id}/webrtc/request"))
+                .header(header::COOKIE, &cookie)
+                .header("x-csrf-token", &csrf)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(admin_req.status(), StatusCode::OK);
 
     // 3. Test active -> background -> active via /visibility
     let hide_res = app

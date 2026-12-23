@@ -222,8 +222,8 @@ pub async fn set_consent_and_live_video(
          SET consent_accepted_at = COALESCE(consent_accepted_at, ?), \
              live_video_authorized = ?, \
              live_video_authorized_at = CASE WHEN ? = 1 THEN ? ELSE NULL END, \
-             camera_stream_status = CASE WHEN ? = 0 THEN 'disabled' ELSE camera_stream_status END, \
-             webrtc_status = CASE WHEN ? = 0 THEN 'disabled' ELSE webrtc_status END, \
+             camera_stream_status = CASE WHEN ? = 0 THEN 'disabled' WHEN camera_stream_status = 'disabled' THEN 'idle' ELSE camera_stream_status END, \
+             webrtc_status = CASE WHEN ? = 0 THEN 'disabled' WHEN webrtc_status = 'disabled' THEN 'idle' ELSE webrtc_status END, \
              connection_status = 'active', \
              background_since = NULL, \
              last_activity_at = ?, \
