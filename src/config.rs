@@ -20,7 +20,8 @@ pub struct AppConfig {
     pub bootstrap_admin_password: String,
     pub default_retention_days: i64,
     pub retention_interval_secs: u64,
-    pub heartbeat_timeout_secs: i64,
+    pub stale_after_secs: i64,
+    pub disconnect_grace_secs: i64,
     pub map_tile_url: String,
     pub default_whatsapp_number: Option<String>,
     pub default_whatsapp_message: String,
@@ -68,7 +69,16 @@ impl AppConfig {
             .unwrap_or(3600)
             .max(60);
 
-        let heartbeat_timeout_secs = env_i64("SESSION_HEARTBEAT_TIMEOUT_SECS", 30).clamp(10, 600);
+        let stale_after_secs = env_i64("SESSION_STALE_AFTER_SECS", 25).clamp(10, 300);
+        let legacy_hb = env::var("SESSION_HEARTBEAT_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok());
+        let disconnect_grace_secs = env::var("SESSION_DISCONNECT_GRACE_SECS")
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+            .or(legacy_hb)
+            .unwrap_or(90)
+            .clamp(stale_after_secs + 5, 900);
 
         let map_tile_url = env_or(
             "MAP_TILE_URL",
@@ -102,7 +112,8 @@ impl AppConfig {
             bootstrap_admin_password,
             default_retention_days,
             retention_interval_secs,
-            heartbeat_timeout_secs,
+            stale_after_secs,
+            disconnect_grace_secs,
             map_tile_url,
             default_whatsapp_number,
             default_whatsapp_message,

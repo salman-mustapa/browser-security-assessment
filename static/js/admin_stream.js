@@ -39,6 +39,7 @@
     var initiallyActive = panel.getAttribute("data-stream-active") === "true";
 
     var statusBadge = document.getElementById("admin-stream-status");
+    var webrtcBadge = document.getElementById("admin-webrtc-status");
     var videoEl = document.getElementById("admin-video-preview");
     var relayImg = document.getElementById("admin-relay-preview");
     var placeholder = document.getElementById("admin-stream-placeholder");
@@ -49,6 +50,7 @@
     var relayActive = false;
     var relayLoading = false;
     var lastObjectUrl = null;
+    var reconnectTimer = null;
 
     function setStatus(text, kind) {
       if (!statusBadge) return;
@@ -56,8 +58,23 @@
       statusBadge.className = "badge " + (kind || "badge-neutral");
     }
 
+    function setWebRtcBadge(state) {
+      if (!webrtcBadge) return;
+      var s = state || "idle";
+      var cls = "badge-neutral";
+      if (s === "connected" || s === "relay_fallback") cls = "badge-granted";
+      else if (s === "connecting" || s === "reconnecting") cls = "badge-prompt";
+      else if (s === "failed" || s === "disconnected") cls = "badge-denied";
+      webrtcBadge.textContent = "WebRTC: " + s;
+      webrtcBadge.className = "badge " + cls;
+    }
+
     function clearVisuals(message) {
       relayActive = false;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       if (pc) {
         try {
           pc.onicecandidate = null;
@@ -105,7 +122,8 @@
           if (videoEl) videoEl.classList.add("hidden");
           if (placeholder) placeholder.classList.add("hidden");
           if (btnStop) btnStop.classList.remove("hidden");
-          setStatus("Live Preview (HTTPS Relay)", "badge-granted");
+          setStatus("LIVE (HTTPS Relay)", "badge-granted");
+          setWebRtcBadge("relay_fallback");
           if (lastObjectUrl) URL.revokeObjectURL(lastObjectUrl);
           lastObjectUrl = objUrl;
         })
@@ -116,7 +134,8 @@
     }
 
     function requestLiveStream() {
-      setStatus("Requesting stream...", "badge-prompt");
+      setStatus("RECONNECTING", "badge-prompt");
+      setWebRtcBadge("connecting");
       postAdminJson("/api/sessions/" + encodeURIComponent(sessionId) + "/webrtc/request", {})
         .then(function () {
           if (placeholder) {
@@ -125,7 +144,8 @@
           if (btnStop) btnStop.classList.remove("hidden");
         })
         .catch(function (err) {
-          setStatus("Unavailable", "badge-neutral");
+          setStatus("UNAVAILABLE", "badge-neutral");
+          setWebRtcBadge("idle");
           if (placeholder) {
             placeholder.textContent =
               "Stream unavailable (" + err.message + "). Participant must explicitly authorize live video.";
@@ -137,6 +157,7 @@
       clearVisuals("Connecting WebRTC stream...");
       if (typeof RTCPeerConnection === "undefined") return;
 
+      setWebRtcBadge("connecting");
       pc = new RTCPeerConnection(RTC_CONFIG);
       pc.onicecandidate = function (evt) {
         if (evt.candidate) {
@@ -157,7 +178,8 @@
           if (btnStop) btnStop.classList.remove("hidden");
           var p = videoEl.play();
           if (p && p.catch) p.catch(function () {});
-          setStatus("Live Preview (WebRTC)", "badge-granted");
+          setStatus("LIVE (WebRTC)", "badge-granted");
+          setWebRtcBadge("connected");
         }
       };
 
@@ -165,9 +187,20 @@
         if (!pc) return;
         var st = pc.connectionState;
         if (st === "connected") {
-          setStatus("Live Preview (WebRTC)", "badge-granted");
-        } else if (st === "failed" || st === "disconnected") {
-          setStatus("WebRTC fallback...", "badge-prompt");
+          setStatus("LIVE (WebRTC)", "badge-granted");
+          setWebRtcBadge("connected");
+        } else if (st === "disconnected") {
+          setStatus("RECONNECTING", "badge-prompt");
+          setWebRtcBadge("reconnecting");
+        } else if (st === "failed") {
+          setStatus("RECONNECTING (Fallback)", "badge-prompt");
+          setWebRtcBadge("failed");
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(function () {
+              reconnectTimer = null;
+              requestLiveStream();
+            }, 3000);
+          }
         }
       };
 
@@ -195,7 +228,8 @@
         postAdminJson("/api/sessions/" + encodeURIComponent(sessionId) + "/webrtc/stop", {})
           .then(function () {
             clearVisuals("Live video stream stopped by administrator.");
-            setStatus("Stopped", "badge-neutral");
+            setStatus("STOPPED", "badge-neutral");
+            setWebRtcBadge("closed");
           })
           .catch(function () {});
       });
@@ -214,14 +248,26 @@
           pc.addIceCandidate(new RTCIceCandidate(payload)).catch(function () {});
         } else if (kind === "relay_active") {
           relayActive = true;
+          setWebRtcBadge("relay_fallback");
           fetchRelayFrame();
         }
+      } else if (detail.event_type === "webrtc_state_changed" && detail.metadata) {
+        setWebRtcBadge(detail.metadata.webrtc_status);
       } else if (detail.event_type === "camera_frame_ready") {
         relayActive = true;
         fetchRelayFrame();
       } else if (detail.event_type === "camera_stream_started") {
-        setStatus("Authorized & Active", "badge-brand");
+        setStatus("LIVE", "badge-brand");
         requestLiveStream();
+      } else if (detail.event_type === "camera_stream_paused") {
+        clearVisuals("Camera stream paused while participant switched tab/app. Will resume when participant returns.");
+        setStatus("PAUSED", "badge-prompt");
+      } else if (detail.event_type === "camera_stream_reconnecting") {
+        setStatus("RECONNECTING", "badge-prompt");
+      } else if (detail.event_type === "camera_stream_unavailable") {
+        clearVisuals("Camera unavailable (permission revoked or device busy).");
+        setStatus("UNAVAILABLE", "badge-denied");
+        setWebRtcBadge("disconnected");
       } else if (
         detail.event_type === "camera_stream_stopped" ||
         detail.event_type === "session_disconnected" ||
@@ -229,11 +275,11 @@
         detail.event_type === "session_revoked"
       ) {
         clearVisuals("Camera stream stopped (" + detail.event_type + ").");
-        setStatus("Stopped", "badge-neutral");
+        setStatus("STOPPED", "badge-neutral");
+        setWebRtcBadge("closed");
       }
     });
 
-    // Auto-connect if session already has authorized active camera stream when admin opens page
     if (initiallyAuthorized && initiallyActive) {
       requestLiveStream();
     }

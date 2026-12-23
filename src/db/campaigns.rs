@@ -134,7 +134,11 @@ pub async fn update_campaign_status(
     status: &str,
     now: &str,
 ) -> AppResult<u64> {
-    let archived_at = if status == "archived" { Some(now) } else { None };
+    let archived_at = if status == "archived" {
+        Some(now)
+    } else {
+        None
+    };
     let res = sqlx::query(
         "UPDATE campaigns SET status = ?, archived_at = COALESCE(?, archived_at), updated_at = ? WHERE id = ?",
     )
@@ -171,33 +175,29 @@ pub async fn delete_campaign_transactional(
             .await?;
     let session_ids: Vec<String> = session_rows.into_iter().map(|(id,)| id).collect();
 
-    let deleted_event_rows =
-        sqlx::query("DELETE FROM assessment_events WHERE campaign_id = ?")
-            .bind(campaign_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let deleted_event_rows = sqlx::query("DELETE FROM assessment_events WHERE campaign_id = ?")
+        .bind(campaign_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
 
-    let deleted_camera_rows =
-        sqlx::query("DELETE FROM camera_assessments WHERE campaign_id = ?")
-            .bind(campaign_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let deleted_camera_rows = sqlx::query("DELETE FROM camera_assessments WHERE campaign_id = ?")
+        .bind(campaign_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
 
-    let deleted_geo_rows =
-        sqlx::query("DELETE FROM geolocation_assessments WHERE campaign_id = ?")
-            .bind(campaign_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let deleted_geo_rows = sqlx::query("DELETE FROM geolocation_assessments WHERE campaign_id = ?")
+        .bind(campaign_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
 
-    let deleted_browser_rows =
-        sqlx::query("DELETE FROM browser_assessments WHERE campaign_id = ?")
-            .bind(campaign_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let deleted_browser_rows = sqlx::query("DELETE FROM browser_assessments WHERE campaign_id = ?")
+        .bind(campaign_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
 
     sqlx::query(
         "DELETE FROM assessment_session_visits \
@@ -207,12 +207,11 @@ pub async fn delete_campaign_transactional(
     .execute(&mut *tx)
     .await?;
 
-    let deleted_sessions =
-        sqlx::query("DELETE FROM assessment_sessions WHERE campaign_id = ?")
-            .bind(campaign_id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let deleted_sessions = sqlx::query("DELETE FROM assessment_sessions WHERE campaign_id = ?")
+        .bind(campaign_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
 
     sqlx::query("DELETE FROM campaigns WHERE id = ?")
         .bind(campaign_id)
@@ -241,7 +240,9 @@ pub async fn list_participants(pool: &SqlitePool) -> AppResult<Vec<Participant>>
     Ok(rows)
 }
 
-pub async fn list_participants_with_stats(pool: &SqlitePool) -> AppResult<Vec<ParticipantWithStats>> {
+pub async fn list_participants_with_stats(
+    pool: &SqlitePool,
+) -> AppResult<Vec<ParticipantWithStats>> {
     let rows = sqlx::query_as::<_, ParticipantWithStats>(
         "SELECT \
             p.id, p.identifier, p.display_name, p.department, p.notes, p.created_at, \

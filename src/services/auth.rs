@@ -25,7 +25,8 @@ pub async fn bootstrap_initial_admin(pool: &SqlitePool, config: &AppConfig) -> A
         return Ok(());
     }
 
-    let password_hash = hash_password(&config.bootstrap_admin_password).map_err(AppError::Internal)?;
+    let password_hash =
+        hash_password(&config.bootstrap_admin_password).map_err(AppError::Internal)?;
     let now = Utc::now().to_rfc3339();
     let user_id = Uuid::new_v4().to_string();
 
@@ -276,15 +277,21 @@ pub async fn create_staff_user(
 
     let email = email.trim().to_ascii_lowercase();
     if !email.contains('@') || email.len() < 5 || email.len() > 160 {
-        return Err(AppError::Validation("Please provide a valid email address.".into()));
+        return Err(AppError::Validation(
+            "Please provide a valid email address.".into(),
+        ));
     }
     if display_name.trim().len() < 2 || display_name.trim().len() > 100 {
-        return Err(AppError::Validation("Display name must be between 2 and 100 characters.".into()));
+        return Err(AppError::Validation(
+            "Display name must be between 2 and 100 characters.".into(),
+        ));
     }
     validate_password_strength(password).map_err(AppError::Validation)?;
 
     if db::users::find_by_email(pool, &email).await?.is_some() {
-        return Err(AppError::Conflict("A user with this email already exists.".into()));
+        return Err(AppError::Conflict(
+            "A user with this email already exists.".into(),
+        ));
     }
 
     let hash = hash_password(password).map_err(AppError::Internal)?;
@@ -331,7 +338,8 @@ pub async fn update_staff_user(
     }
 
     let now = Utc::now().to_rfc3339();
-    let affected = db::users::update_user_status(pool, target_user_id, is_active, role, &now).await?;
+    let affected =
+        db::users::update_user_status(pool, target_user_id, is_active, role, &now).await?;
     if affected == 0 {
         return Err(AppError::NotFound("User not found.".into()));
     }

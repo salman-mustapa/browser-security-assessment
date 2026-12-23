@@ -2,11 +2,11 @@
   <!-- Campaign Live Stats -->
   <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
     <div class="panel p-4">
-      <div class="text-xs text-ink-subtle">Connected Now</div>
+      <div class="text-xs text-ink-subtle">Active / Background</div>
       <div class="mt-1 text-2xl font-semibold text-signal-granted tabular-nums">{{ overview.connected_sessions }}</div>
     </div>
     <div class="panel p-4">
-      <div class="text-xs text-ink-subtle">Active Sessions</div>
+      <div class="text-xs text-ink-subtle">Open Sessions</div>
       <div class="mt-1 text-2xl font-semibold text-brand tabular-nums">{{ overview.active_sessions }}</div>
     </div>
     <div class="panel p-4">
@@ -22,7 +22,7 @@
       </div>
     </div>
     <div class="panel p-4">
-      <div class="text-xs text-ink-subtle">Camera (Live Streams / Granted)</div>
+      <div class="text-xs text-ink-subtle">Camera (LIVE Streams / Granted)</div>
       <div class="mt-1 text-xl font-semibold tabular-nums">
         <span class="text-brand">{{ overview.camera_streams_active }}</span>
         <span class="text-ink-subtle">/</span>
@@ -36,7 +36,7 @@
     <div class="px-5 py-4 border-b border-line flex items-center justify-between">
       <div>
         <h2 class="text-sm font-semibold text-ink">Assessment Sessions &amp; Live Collected Data</h2>
-        <p class="text-xs text-ink-subtle">Updates automatically via SSE — shows connection state, live GPS, camera permission &amp; stream status (WITA / UTC+8)</p>
+        <p class="text-xs text-ink-subtle">Updates automatically via SSE — active/background/stale states, LIVE vs Last Known GPS, camera &amp; WebRTC status (WITA / UTC+8)</p>
       </div>
       <span class="text-xs text-ink-subtle tabular-nums">{{ sessions.len() }} link(s)</span>
     </div>
@@ -48,11 +48,11 @@
       <table class="w-full text-left text-xs">
         <thead class="bg-slate-50 border-b border-line font-medium text-ink-muted">
           <tr>
-            <th class="px-4 py-3">Participant &amp; Live Status</th>
+            <th class="px-4 py-3">Participant &amp; Lifecycle</th>
             <th class="px-4 py-3">Browser &amp; IP</th>
-            <th class="px-4 py-3">Live Geolocation</th>
-            <th class="px-4 py-3">Camera Permission &amp; Stream</th>
-            <th class="px-4 py-3">Last Activity</th>
+            <th class="px-4 py-3">Location (Live vs Last Known)</th>
+            <th class="px-4 py-3">Camera &amp; WebRTC</th>
+            <th class="px-4 py-3">Last Seen / Heartbeat</th>
             <th class="px-4 py-3 text-right">Controls</th>
           </tr>
         </thead>
@@ -61,14 +61,18 @@
           <tr class="hover:bg-slate-50/70 align-top">
             <td class="px-4 py-3">
               <div class="flex items-center gap-1.5 flex-wrap">
-                {% if s.connection_status == "connected" %}
-                  <span class="badge badge-granted">● connected</span>
+                {% if s.connection_status == "active" %}
+                  <span class="badge badge-granted">● active</span>
+                {% else if s.connection_status == "background" %}
+                  <span class="badge badge-prompt">◐ background</span>
+                {% else if s.connection_status == "stale" %}
+                  <span class="badge badge-prompt">◌ stale</span>
                 {% else if s.connection_status == "disconnected" %}
-                  <span class="badge badge-neutral">disconnected</span>
+                  <span class="badge badge-denied">disconnected</span>
                 {% else %}
                   <span class="badge badge-neutral">idle</span>
                 {% endif %}
-                <span class="badge {% if s.status == "completed" %}badge-granted{% else if s.status == "revoked" || s.status == "incomplete" %}badge-denied{% else if s.status == "in_progress" %}badge-prompt{% else if s.status == "pending" %}badge-brand{% else %}badge-neutral{% endif %}">{{ s.status }}</span>
+                <span class="badge {% if s.status == "completed" %}badge-granted{% else if s.status == "revoked" || s.status == "incomplete" || s.status == "expired" %}badge-denied{% else if s.status == "in_progress" %}badge-prompt{% else if s.status == "pending" %}badge-brand{% else %}badge-neutral{% endif %}">{{ s.status }}</span>
               </div>
               <div class="mt-1 font-medium text-ink">
                 {% if let Some(name) = s.participant_name %}{{ name }}{% else %}Unassigned{% endif %}
@@ -76,6 +80,9 @@
               <div class="text-[11px] text-ink-subtle tabular-nums">
                 Visits: {{ s.visit_count }}/{{ s.max_visits }} ({{ s.remaining_visits() }} left) · Exp: {{ s.expires_at|short_ts }}
               </div>
+              {% if let Some(reason) = s.disconnect_reason %}
+              <div class="text-[10px] font-mono text-amber-800 mt-0.5">{{ reason }}</div>
+              {% endif %}
             </td>
 
             <td class="px-4 py-3">
@@ -94,10 +101,19 @@
 
             <td class="px-4 py-3">
               {% if let Some(geo) = s.geo_outcome %}
-                <span class="badge {% if geo == "granted" %}badge-granted{% else if geo == "denied" %}badge-denied{% else if geo == "dismissed" || geo == "timeout" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ geo }}</span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="badge {% if geo == "granted" %}badge-granted{% else if geo == "denied" %}badge-denied{% else if geo == "dismissed" || geo == "timeout" %}badge-prompt{% else %}badge-neutral{% endif %}">{{ geo }}</span>
+                  {% if s.gps_latitude.is_some() %}
+                    {% if s.is_location_live() %}
+                      <span class="badge badge-brand">LIVE</span>
+                    {% else %}
+                      <span class="badge badge-neutral">Last known</span>
+                    {% endif %}
+                  {% endif %}
+                </div>
                 {% if let Some(lat) = s.gps_latitude %}
                   {% if let Some(lon) = s.gps_longitude %}
-                  <div class="mt-1 font-mono text-[11px] text-brand">{{ lat }}, {{ lon }}</div>
+                  <div class="mt-1 font-mono text-[11px] {% if s.is_location_live() %}text-brand font-medium{% else %}text-ink{% endif %}">{{ lat }}, {{ lon }}</div>
                   <div class="text-[11px] text-ink-subtle tabular-nums">
                     {% if let Some(acc) = s.gps_accuracy_m %}±{{ acc }}m{% endif %}
                     {% if let Some(ts) = s.geo_updated_at %} · {{ ts|short_ts }}{% endif %}
@@ -116,19 +132,19 @@
                 {% else %}
                   <span class="badge badge-neutral">perm: pending</span>
                 {% endif %}
-                <span class="badge {% if s.camera_stream_status == "active" %}badge-brand{% else if s.camera_stream_status == "error" %}badge-denied{% else %}badge-neutral{% endif %}">stream: {{ s.camera_stream_status }}</span>
+                <span class="badge {% if s.camera_stream_status == "live" %}badge-brand{% else if s.camera_stream_status == "paused" || s.camera_stream_status == "reconnecting" %}badge-prompt{% else if s.camera_stream_status == "unavailable" %}badge-denied{% else %}badge-neutral{% endif %}">{{ s.camera_stream_status|upper }}</span>
               </div>
               <div class="mt-1 text-[11px] text-ink-subtle tabular-nums">
-                {% if let Some(cnt) = s.camera_device_count %}{{ cnt }} camera(s){% endif %}
+                WebRTC: <span class="font-mono">{{ s.webrtc_status }}</span>
                 {% if let Some(w) = s.camera_stream_width %}
                   {% if let Some(h) = s.camera_stream_height %} · {{ w }}×{{ h }}{% endif %}
                 {% endif %}
-                {% if s.camera_is_secure_context == Some(1) %} · HTTPS{% else if s.camera_is_secure_context == Some(0) %} · HTTP{% endif %}
               </div>
             </td>
 
             <td class="px-4 py-3 tabular-nums text-[11px] text-ink-muted whitespace-nowrap">
-              {{ s.last_activity_at|opt_short_ts }}
+              <div>Seen: {{ s.last_seen_at|opt_short_ts }}</div>
+              <div class="text-ink-subtle">HB: {{ s.last_heartbeat_at|opt_short_ts }}</div>
             </td>
 
             <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">

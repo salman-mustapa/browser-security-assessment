@@ -35,8 +35,9 @@ impl TestApp {
             bootstrap_admin_password: "AdminPassword123!".into(),
             default_retention_days: 90,
             retention_interval_secs: 3600,
-            heartbeat_timeout_secs: 30,
-            map_tile_url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png".into(),
+            stale_after_secs: 25,
+            disconnect_grace_secs: 90,
+            map_tile_url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png".into(),
             default_whatsapp_number: None,
             default_whatsapp_message: "Hello, I have completed the assessment.".into(),
         };

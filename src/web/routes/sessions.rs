@@ -102,6 +102,8 @@ pub async fn session_detail(
 
     let browser = db::assessments::latest_browser_for_session(&state.pool, &session_id).await?;
     let geolocation = db::assessments::latest_geo_for_session(&state.pool, &session_id).await?;
+    let geo_history =
+        db::assessments::list_geo_history_for_session(&state.pool, &session_id, 25).await?;
     let camera = db::assessments::latest_camera_for_session(&state.pool, &session_id).await?;
     let timeline = db::assessments::list_session_events(&state.pool, &session_id).await?;
 
@@ -111,6 +113,7 @@ pub async fn session_detail(
         session,
         browser,
         geolocation,
+        geo_history,
         camera,
         timeline,
         public_base_url: state.config.public_base_url.clone(),
@@ -129,6 +132,8 @@ pub async fn session_live_partial(
 
     let browser = db::assessments::latest_browser_for_session(&state.pool, &session_id).await?;
     let geolocation = db::assessments::latest_geo_for_session(&state.pool, &session_id).await?;
+    let geo_history =
+        db::assessments::list_geo_history_for_session(&state.pool, &session_id, 25).await?;
     let camera = db::assessments::latest_camera_for_session(&state.pool, &session_id).await?;
     let timeline = db::assessments::list_session_events(&state.pool, &session_id).await?;
 
@@ -137,6 +142,7 @@ pub async fn session_live_partial(
         session,
         browser,
         geolocation,
+        geo_history,
         camera,
         timeline,
     }))
@@ -216,7 +222,12 @@ pub async fn admin_request_webrtc(
         .await?
         .ok_or_else(|| AppError::NotFound("Session not found.".into()))?;
 
-    if session.live_video_authorized != 1 || session.connection_status != "connected" {
+    if session.live_video_authorized != 1
+        || !matches!(
+            session.connection_status.as_str(),
+            "active" | "background" | "stale"
+        )
+    {
         return Err(AppError::Forbidden);
     }
 
@@ -290,7 +301,10 @@ pub async fn admin_stop_webrtc_stream(
     db::assessments::update_latest_camera_stream(&state.pool, &session.id, "stopped", None, None)
         .await?;
 
-    let summary = format!("Camera stream stopped by administrator ({})", user.display_name);
+    let summary = format!(
+        "Camera stream stopped by administrator ({})",
+        user.display_name
+    );
     let evt = AssessmentEvent {
         id: Uuid::new_v4().to_string(),
         session_id: session.id.clone(),
@@ -327,8 +341,8 @@ pub async fn admin_get_camera_frame(
         .ok_or_else(|| AppError::NotFound("Session not found.".into()))?;
 
     if session.live_video_authorized != 1
-        || session.camera_stream_status != "active"
-        || session.connection_status != "connected"
+        || session.camera_stream_status != "live"
+        || !matches!(session.connection_status.as_str(), "active" | "background")
     {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }

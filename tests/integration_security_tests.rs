@@ -11,7 +11,12 @@ async fn healthz_and_security_headers_work() {
     let app = TestApp::spawn().await;
 
     let res = app
-        .send(Request::builder().uri("/healthz").body(Body::empty()).unwrap())
+        .send(
+            Request::builder()
+                .uri("/healthz")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await;
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(
@@ -266,7 +271,9 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
                 .method(Method::POST)
                 .uri(format!("/api/assess/{access_token}/webrtc/signal"))
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json!({ "kind": "offer", "payload": {} }).to_string()))
+                .body(Body::from(
+                    json!({ "kind": "offer", "payload": {} }).to_string(),
+                ))
                 .unwrap(),
         )
         .await;
@@ -290,7 +297,9 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
                 .method(Method::POST)
                 .uri(format!("/api/assess/{access_token}/consent"))
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(json!({ "live_video_authorized": true }).to_string()))
+                .body(Body::from(
+                    json!({ "live_video_authorized": true }).to_string(),
+                ))
                 .unwrap(),
         )
         .await;
@@ -674,13 +683,12 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
         .await;
     assert_eq!(s2_res.status(), StatusCode::SEE_OTHER);
 
-    let (s2_id, s2_token): (String, String) = sqlx::query_as(
-        "SELECT id, access_token FROM assessment_sessions WHERE id != ? LIMIT 1",
-    )
-    .bind(&session_id)
-    .fetch_one(&app.state.pool)
-    .await
-    .unwrap();
+    let (s2_id, s2_token): (String, String) =
+        sqlx::query_as("SELECT id, access_token FROM assessment_sessions WHERE id != ? LIMIT 1")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
 
     let revoke_res = app
         .send(
@@ -903,7 +911,9 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
         )
         .await;
     assert_eq!(search_hit.status(), StatusCode::OK);
-    assert!(body_to_string(search_hit).await.contains("CRUD Lifecycle Audit"));
+    assert!(body_to_string(search_hit)
+        .await
+        .contains("CRUD Lifecycle Audit"));
 
     let search_miss = app
         .send(
@@ -915,7 +925,9 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
         )
         .await;
     assert_eq!(search_miss.status(), StatusCode::OK);
-    assert!(!body_to_string(search_miss).await.contains("CRUD Lifecycle Audit"));
+    assert!(!body_to_string(search_miss)
+        .await
+        .contains("CRUD Lifecycle Audit"));
 
     // 3. Edit campaign (clear retention override back to NULL / global policy)
     let edit_res = app
@@ -941,7 +953,10 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
             .await
             .unwrap();
     assert_eq!(edited_name, "CRUD Edited Audit");
-    assert_eq!(retention_opt, None, "Empty retention override must store NULL");
+    assert_eq!(
+        retention_opt, None,
+        "Empty retention override must store NULL"
+    );
 
     // 4. Issue session with max_visits=1 and verify distinct visit reload vs new visitor
     app.send(
@@ -1006,7 +1021,10 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
             .fetch_one(&app.state.pool)
             .await
             .unwrap();
-    assert_eq!(vcount, 1, "Reload within same visit must not increment visit_count");
+    assert_eq!(
+        vcount, 1,
+        "Reload within same visit must not increment visit_count"
+    );
 
     // Different browser (no visit cookie) exceeds max_visits=1 -> 410 Gone
     let second_distinct = app
@@ -1025,7 +1043,9 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
             .method(Method::POST)
             .uri(format!("/api/assess/{token}/browser"))
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(json!({ "screen_width": 1440, "screen_height": 900 }).to_string()))
+            .body(Body::from(
+                json!({ "screen_width": 1440, "screen_height": 900 }).to_string(),
+            ))
             .unwrap(),
     )
     .await;
@@ -1064,7 +1084,10 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
             .fetch_one(&app.state.pool)
             .await
             .unwrap();
-    assert_eq!(browser_rows_before_delete, 1, "Session expiration must preserve history");
+    assert_eq!(
+        browser_rows_before_delete, 1,
+        "Session expiration must preserve history"
+    );
 
     // 5. Archive mode preserves campaign and records
     let arch_res = app
@@ -1083,12 +1106,11 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
         .await;
     assert_eq!(arch_res.status(), StatusCode::SEE_OTHER);
 
-    let (arch_status,): (String,) =
-        sqlx::query_as("SELECT status FROM campaigns WHERE id = ?")
-            .bind(&campaign_id)
-            .fetch_one(&app.state.pool)
-            .await
-            .unwrap();
+    let (arch_status,): (String,) = sqlx::query_as("SELECT status FROM campaigns WHERE id = ?")
+        .bind(&campaign_id)
+        .fetch_one(&app.state.pool)
+        .await
+        .unwrap();
     assert_eq!(arch_status, "archived");
 
     // 6. Permanent transactional delete removes campaign & all child rows with zero orphans + audit log
@@ -1125,13 +1147,12 @@ async fn campaign_crud_distinct_visits_expiration_and_transactional_deletion() {
         assert_eq!(cnt, 0, "Orphaned rows left in {tbl}");
     }
 
-    let (visit_orphans,): (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM assessment_session_visits WHERE session_id = ?",
-    )
-    .bind(&session_id)
-    .fetch_one(&app.state.pool)
-    .await
-    .unwrap();
+    let (visit_orphans,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM assessment_session_visits WHERE session_id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
     assert_eq!(visit_orphans, 0);
 
     let (audit_del_count,): (i64,) = sqlx::query_as(
@@ -1267,4 +1288,432 @@ async fn profile_username_and_password_management_works_and_revokes_other_sessio
 
     let (new_cookie, _) = app.login("secadmin", "RotatedStrongPass2026!").await;
     assert!(new_cookie.starts_with("bsap_session="));
+}
+
+#[tokio::test]
+async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutability() {
+    let app = TestApp::spawn().await;
+    let (cookie, csrf) = app.login("admin@bsap.local", "AdminPassword123!").await;
+
+    // 1. Create active campaign with WhatsApp link
+    let c_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/campaigns")
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&name=Lifecycle+Advanced+Test&authorization_notice=Authorized+lifecycle+test+notice&collect_geolocation=1&collect_camera_permission=1&whatsapp_number=6281999888777&activate_immediately=1",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(c_res.status(), StatusCode::SEE_OTHER);
+    let camp_id = c_res
+        .headers()
+        .get(header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .trim_start_matches("/campaigns/")
+        .to_string();
+
+    // Issue session
+    app.send(
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/campaigns/{camp_id}/sessions"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "_csrf={}&max_visits=2",
+                url_encode(&csrf)
+            )))
+            .unwrap(),
+    )
+    .await;
+
+    let (session_id, token): (String, String) = sqlx::query_as(
+        "SELECT id, access_token FROM assessment_sessions WHERE campaign_id = ? LIMIT 1",
+    )
+    .bind(&camp_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+
+    // 2. Open page -> connection_status becomes 'active' + sets visit cookie
+    let open_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(open_res.status(), StatusCode::OK);
+    let visit_cookie = open_res
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let page_html = body_to_string(open_res).await;
+    assert!(page_html.contains("btn-whatsapp-active"));
+    assert!(page_html.contains("target=\"_blank\""));
+
+    // Accept consent with live video
+    let consent = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/consent"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "live_video_authorized": true }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(consent.status(), StatusCode::OK);
+
+    // 3. Test active -> background -> active via /visibility
+    let hide_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/visibility"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "state": "hidden", "reason": "visibility_hidden" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(hide_res.status(), StatusCode::OK);
+    let (conn_bg, status_bg): (String, String) =
+        sqlx::query_as("SELECT connection_status, status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(conn_bg, "background");
+    assert_eq!(status_bg, "in_progress");
+
+    let show_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/visibility"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "state": "visible" }).to_string()))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(show_res.status(), StatusCode::OK);
+    let (conn_active,): (String,) =
+        sqlx::query_as("SELECT connection_status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(conn_active, "active");
+
+    // 4. Test WhatsApp opened in separate tab -> stays 'background' & 'in_progress' (NEVER completed/disconnected)
+    let wa_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/whatsapp-opened"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(wa_res.status(), StatusCode::OK);
+    let (conn_wa, status_wa): (String, String) =
+        sqlx::query_as("SELECT connection_status, status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(conn_wa, "background");
+    assert_eq!(status_wa, "in_progress");
+
+    // 5. Test pagehide beacon -> enters background grace period, NOT immediate disconnect
+    let ph_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/disconnect"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "reason": "pagehide", "persisted": true }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(ph_res.status(), StatusCode::OK);
+    let (conn_ph, reason_ph): (String, Option<String>) = sqlx::query_as(
+        "SELECT connection_status, disconnect_reason FROM assessment_sessions WHERE id = ?",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(conn_ph, "background");
+    assert_eq!(reason_ph.as_deref(), Some("pagehide_grace_period"));
+
+    // 6. Test camera 5-state lifecycle + WebRTC states + GPS history & permission revocation
+    for (lat, lon, acc, is_upd) in [
+        (-5.1476, 119.4327, 22.0, false),
+        (-5.1480, 119.4331, 14.0, true),
+    ] {
+        let g = app
+            .send(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/assess/{token}/geolocation"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "api_supported": true,
+                            "initial_permission_state": "granted",
+                            "outcome": "granted",
+                            "is_update": is_upd,
+                            "gps_latitude": lat,
+                            "gps_longitude": lon,
+                            "gps_accuracy_m": acc
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(g.status(), StatusCode::OK);
+    }
+
+    // Revoked GPS must not store coordinates
+    let revoked_geo = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/geolocation"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "api_supported": true,
+                        "initial_permission_state": "denied",
+                        "outcome": "denied",
+                        "gps_latitude": 9.99,
+                        "gps_longitude": 8.88
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(revoked_geo.status(), StatusCode::OK);
+    let (denied_with_coords,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM geolocation_assessments WHERE session_id = ? AND outcome = 'denied' AND gps_latitude IS NOT NULL",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(denied_with_coords, 0);
+
+    // Location history API returns history trail + latest point
+    let hist_res = app
+        .send(
+            Request::builder()
+                .uri(format!(
+                    "/api/analytics/geo?session_id={session_id}&include_history=true"
+                ))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(hist_res.status(), StatusCode::OK);
+    let hist_pts: Vec<Value> = serde_json::from_str(&body_to_string(hist_res).await).unwrap();
+    let history_count = hist_pts
+        .iter()
+        .filter(|p| p["source"] == "browser_gps_history")
+        .count();
+    assert_eq!(history_count, 2);
+
+    // Camera 5-state transitions & WebRTC state tracking
+    for st in [
+        "live",
+        "paused",
+        "reconnecting",
+        "unavailable",
+        "live",
+        "stopped",
+    ] {
+        let cs = app
+            .send(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/api/assess/{token}/camera/stream"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "status": st }).to_string()))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(cs.status(), StatusCode::OK, "Camera status {st} failed");
+    }
+
+    let rtc_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/webrtc/state"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "status": "reconnecting", "reason": "ice_disconnected" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(rtc_res.status(), StatusCode::OK);
+
+    // 7. Reload + Recovery endpoint returns persisted consent, live video flag, and last GPS
+    let reload = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .header(header::COOKIE, &visit_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(reload.status(), StatusCode::OK);
+    let reload_html = body_to_string(reload).await;
+    assert!(reload_html.contains("data-consent-accepted=\"true\""));
+
+    let state_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/api/assess/{token}/state"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(state_res.status(), StatusCode::OK);
+    let state_json: Value = serde_json::from_str(&body_to_string(state_res).await).unwrap();
+    assert_eq!(state_json["consent_accepted"], true);
+    assert_eq!(state_json["live_video_authorized"], true);
+    assert_eq!(state_json["webrtc_status"], "reconnecting");
+    assert!(state_json["last_latitude"].as_f64().is_some());
+
+    // 8. Two-stage stale (25s) -> disconnected (90s) sweep
+    let stale_ts = (chrono::Utc::now() - chrono::Duration::seconds(40)).to_rfc3339();
+    sqlx::query("UPDATE assessment_sessions SET last_heartbeat_at = ? WHERE id = ?")
+        .bind(&stale_ts)
+        .bind(&session_id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let sweep1 = bsap::services::heartbeat::check_session_timeouts(
+        &app.state.pool,
+        &app.state.event_bus,
+        &app.state.media_hub,
+        25,
+        90,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sweep1.marked_stale, 1);
+    assert_eq!(sweep1.disconnected, 0);
+
+    let (conn_stale,): (String,) =
+        sqlx::query_as("SELECT connection_status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(conn_stale, "stale");
+
+    let old_ts = (chrono::Utc::now() - chrono::Duration::seconds(120)).to_rfc3339();
+    sqlx::query("UPDATE assessment_sessions SET last_heartbeat_at = ? WHERE id = ?")
+        .bind(&old_ts)
+        .bind(&session_id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let sweep2 = bsap::services::heartbeat::check_session_timeouts(
+        &app.state.pool,
+        &app.state.event_bus,
+        &app.state.media_hub,
+        25,
+        90,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sweep2.disconnected, 1);
+
+    let (conn_disc,): (String,) =
+        sqlx::query_as("SELECT connection_status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(conn_disc, "disconnected");
+
+    // 9. Complete session and verify completed cannot be reactivated by heartbeat/visibility/state
+    let complete_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/complete"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(complete_res.status(), StatusCode::OK);
+
+    for (method, path, body) in [
+        (Method::POST, format!("/api/assess/{token}/heartbeat"), "{}"),
+        (
+            Method::POST,
+            format!("/api/assess/{token}/visibility"),
+            "{\"state\":\"visible\"}",
+        ),
+        (Method::GET, format!("/api/assess/{token}/state"), ""),
+    ] {
+        let res = app
+            .send(
+                Request::builder()
+                    .method(method)
+                    .uri(&path)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "Completed session must reject {path}"
+        );
+    }
+
+    let (final_status, final_conn): (String, String) =
+        sqlx::query_as("SELECT status, connection_status FROM assessment_sessions WHERE id = ?")
+            .bind(&session_id)
+            .fetch_one(&app.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(final_status, "completed");
+    assert_eq!(final_conn, "disconnected");
 }

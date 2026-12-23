@@ -54,7 +54,9 @@ impl RateLimiter {
                 last_refill: now,
             });
 
-        let elapsed = now.saturating_duration_since(entry.last_refill).as_secs_f64();
+        let elapsed = now
+            .saturating_duration_since(entry.last_refill)
+            .as_secs_f64();
         entry.tokens = (entry.tokens + elapsed * refill_per_sec).min(capacity);
         entry.last_refill = now;
 

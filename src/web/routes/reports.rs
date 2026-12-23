@@ -15,6 +15,7 @@ use crate::web::templates::{AnalyticsTemplate, HtmlTemplate};
 pub struct CampaignFilterQuery {
     pub campaign_id: Option<String>,
     pub session_id: Option<String>,
+    pub include_history: Option<bool>,
 }
 
 impl CampaignFilterQuery {
@@ -71,6 +72,7 @@ pub async fn api_geo_points(
         &state.pool,
         query.clean_campaign_id(),
         query.clean_session_id(),
+        query.include_history.unwrap_or(false),
     )
     .await?;
     Ok(Json(points))

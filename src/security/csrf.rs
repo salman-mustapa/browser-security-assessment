@@ -10,10 +10,7 @@ pub fn verify_csrf(
     headers: &HeaderMap,
     form_token: Option<&str>,
 ) -> AppResult<()> {
-    if let Some(sec_fetch_site) = headers
-        .get("sec-fetch-site")
-        .and_then(|v| v.to_str().ok())
-    {
+    if let Some(sec_fetch_site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
         if !matches!(sec_fetch_site, "same-origin" | "same-site" | "none") {
             return Err(AppError::CsrfInvalid);
         }

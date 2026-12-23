@@ -41,7 +41,9 @@ pub async fn login_submit(
         return (
             StatusCode::TOO_MANY_REQUESTS,
             HtmlTemplate(LoginTemplate {
-                error: Some("Too many sign-in attempts. Please wait a minute and try again.".into()),
+                error: Some(
+                    "Too many sign-in attempts. Please wait a minute and try again.".into(),
+                ),
                 email: form.email,
             }),
         )
@@ -61,13 +63,16 @@ pub async fn login_submit(
     .await
     {
         Ok(login_ok) => {
-            let use_secure =
-                state.config.cookie_secure || is_https_request(&headers, state.config.trust_proxy_headers);
-            let mut cookie = Cookie::build((state.config.cookie_name(), login_ok.raw_session_token))
-                .path("/")
-                .http_only(true)
-                .same_site(SameSite::Lax)
-                .max_age(cookie::time::Duration::hours(state.config.session_ttl_hours));
+            let use_secure = state.config.cookie_secure
+                || is_https_request(&headers, state.config.trust_proxy_headers);
+            let mut cookie =
+                Cookie::build((state.config.cookie_name(), login_ok.raw_session_token))
+                    .path("/")
+                    .http_only(true)
+                    .same_site(SameSite::Lax)
+                    .max_age(cookie::time::Duration::hours(
+                        state.config.session_ttl_hours,
+                    ));
 
             if use_secure {
                 cookie = cookie.secure(true);

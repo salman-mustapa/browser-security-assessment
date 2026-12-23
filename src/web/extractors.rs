@@ -97,7 +97,11 @@ impl FromRequestParts<AppState> for ClientIp {
                 .get("x-forwarded-for")
                 .and_then(|v| v.to_str().ok())
             {
-                if let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty())
+                if let Some(first) = xff
+                    .split(',')
+                    .next()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
                 {
                     return Ok(ClientIp(first.to_string()));
                 }

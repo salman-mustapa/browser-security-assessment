@@ -12,14 +12,12 @@ use tokio_stream::StreamExt;
 use crate::state::AppState;
 use crate::web::extractors::AuthUser;
 
-pub async fn sse_stream(
-    State(state): State<AppState>,
-    AuthUser(_user): AuthUser,
-) -> Response {
+pub async fn sse_stream(State(state): State<AppState>, AuthUser(_user): AuthUser) -> Response {
     let rx = state.event_bus.subscribe();
 
     // Emit an immediate connected frame so Cloudflare / reverse proxies flush SSE headers right away
-    let initial = stream::once(async { Ok::<Event, Infallible>(Event::default().comment("connected")) });
+    let initial =
+        stream::once(async { Ok::<Event, Infallible>(Event::default().comment("connected")) });
 
     let updates = BroadcastStream::new(rx).filter_map(|msg| match msg {
         Ok(evt) => {

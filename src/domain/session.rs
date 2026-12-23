@@ -1,3 +1,4 @@
+use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -10,8 +11,10 @@ pub struct AssessmentSession {
     pub status: String,
     pub connection_status: String,
     pub camera_stream_status: String,
+    pub webrtc_status: String,
     pub live_video_authorized: i64,
     pub live_video_authorized_at: Option<String>,
+    pub consent_accepted_at: Option<String>,
     pub max_visits: i64,
     pub visit_count: i64,
     pub expires_at: String,
@@ -20,8 +23,15 @@ pub struct AssessmentSession {
     pub revocation_reason: Option<String>,
     pub first_accessed_at: Option<String>,
     pub last_heartbeat_at: Option<String>,
+    pub last_seen_at: Option<String>,
     pub last_activity_at: Option<String>,
+    pub last_gps_at: Option<String>,
+    pub last_latitude: Option<f64>,
+    pub last_longitude: Option<f64>,
+    pub last_accuracy_m: Option<f64>,
+    pub background_since: Option<String>,
     pub disconnected_at: Option<String>,
+    pub disconnect_reason: Option<String>,
     pub completed_at: Option<String>,
     pub created_by: Option<String>,
     pub created_at: String,
@@ -39,7 +49,9 @@ pub struct SessionListItem {
     pub status: String,
     pub connection_status: String,
     pub camera_stream_status: String,
+    pub webrtc_status: String,
     pub live_video_authorized: i64,
+    pub consent_accepted_at: Option<String>,
     pub max_visits: i64,
     pub visit_count: i64,
     pub expires_at: String,
@@ -47,8 +59,15 @@ pub struct SessionListItem {
     pub revocation_reason: Option<String>,
     pub first_accessed_at: Option<String>,
     pub last_heartbeat_at: Option<String>,
+    pub last_seen_at: Option<String>,
     pub last_activity_at: Option<String>,
+    pub last_gps_at: Option<String>,
+    pub last_latitude: Option<f64>,
+    pub last_longitude: Option<f64>,
+    pub last_accuracy_m: Option<f64>,
+    pub background_since: Option<String>,
     pub disconnected_at: Option<String>,
+    pub disconnect_reason: Option<String>,
     pub completed_at: Option<String>,
     pub created_at: String,
 }
@@ -65,14 +84,22 @@ pub struct SessionWithResults {
     pub status: String,
     pub connection_status: String,
     pub camera_stream_status: String,
+    pub webrtc_status: String,
     pub live_video_authorized: i64,
     pub max_visits: i64,
     pub visit_count: i64,
     pub expires_at: String,
     pub first_accessed_at: Option<String>,
     pub last_heartbeat_at: Option<String>,
+    pub last_seen_at: Option<String>,
     pub last_activity_at: Option<String>,
+    pub last_gps_at: Option<String>,
+    pub last_latitude: Option<f64>,
+    pub last_longitude: Option<f64>,
+    pub last_accuracy_m: Option<f64>,
+    pub background_since: Option<String>,
     pub disconnected_at: Option<String>,
+    pub disconnect_reason: Option<String>,
     pub completed_at: Option<String>,
     pub created_at: String,
     // Latest browser & IP network summary
@@ -101,14 +128,46 @@ pub struct SessionWithResults {
     pub camera_stream_height: Option<i64>,
 }
 
+fn is_gps_fresh(connection_status: &str, status: &str, gps_ts: Option<&str>) -> bool {
+    if connection_status != "active" || matches!(status, "completed" | "expired" | "revoked") {
+        return false;
+    }
+    let Some(ts) = gps_ts else {
+        return false;
+    };
+    DateTime::parse_from_rfc3339(ts)
+        .map(|dt| Utc::now().signed_duration_since(dt.with_timezone(&Utc)) <= Duration::seconds(60))
+        .unwrap_or(false)
+}
+
 impl SessionWithResults {
     pub fn remaining_visits(&self) -> i64 {
         (self.max_visits - self.visit_count).max(0)
+    }
+
+    /// True strictly when participant is actively connected AND GPS was updated within 60s.
+    /// Otherwise UI must label coordinates as "Last known location", never "LIVE".
+    pub fn is_location_live(&self) -> bool {
+        is_gps_fresh(
+            &self.connection_status,
+            &self.status,
+            self.last_gps_at
+                .as_deref()
+                .or(self.geo_updated_at.as_deref()),
+        )
     }
 }
 
 impl SessionListItem {
     pub fn remaining_visits(&self) -> i64 {
         (self.max_visits - self.visit_count).max(0)
+    }
+
+    pub fn is_location_live(&self) -> bool {
+        is_gps_fresh(
+            &self.connection_status,
+            &self.status,
+            self.last_gps_at.as_deref(),
+        )
     }
 }

@@ -74,7 +74,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/campaigns/{id}", get(routes::campaigns::campaign_detail))
         .route(
             "/campaigns/{id}/edit",
-            get(routes::campaigns::campaign_edit_page).post(routes::campaigns::campaign_edit_submit),
+            get(routes::campaigns::campaign_edit_page)
+                .post(routes::campaigns::campaign_edit_submit),
         )
         .route(
             "/campaigns/{id}/delete",
@@ -108,7 +109,10 @@ pub fn build_router(state: AppState) -> Router {
             "/sessions/{id}/partials/live",
             get(routes::sessions::session_live_partial),
         )
-        .route("/sessions/{id}/revoke", post(routes::sessions::revoke_session))
+        .route(
+            "/sessions/{id}/revoke",
+            post(routes::sessions::revoke_session),
+        )
         .route(
             "/sessions/{id}/complete",
             post(routes::sessions::complete_session),
@@ -131,7 +135,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Analytics & Exports
         .route("/analytics", get(routes::reports::analytics_page))
-        .route("/api/analytics/overview", get(routes::reports::api_overview))
+        .route(
+            "/api/analytics/overview",
+            get(routes::reports::api_overview),
+        )
         .route("/api/analytics/geo", get(routes::reports::api_geo_points))
         .route("/reports/export.csv", get(routes::reports::export_csv))
         .route("/reports/export.json", get(routes::reports::export_json))
@@ -144,10 +151,7 @@ pub fn build_router(state: AppState) -> Router {
             "/admin/users",
             get(routes::admin::users_page).post(routes::admin::create_user),
         )
-        .route(
-            "/admin/users/{id}/update",
-            post(routes::admin::update_user),
-        )
+        .route("/admin/users/{id}/update", post(routes::admin::update_user))
         .route("/admin/settings", get(routes::admin::settings_page))
         .route(
             "/admin/settings/retention",
@@ -161,8 +165,20 @@ pub fn build_router(state: AppState) -> Router {
         // Public Authorized Assessment Module
         .route("/a/{token}", get(routes::assess::assessment_page))
         .route(
+            "/api/assess/{token}/state",
+            get(routes::assess::session_state),
+        )
+        .route(
             "/api/assess/{token}/consent",
             post(routes::assess::submit_consent),
+        )
+        .route(
+            "/api/assess/{token}/visibility",
+            post(routes::assess::submit_visibility),
+        )
+        .route(
+            "/api/assess/{token}/whatsapp-opened",
+            post(routes::assess::submit_whatsapp_opened),
         )
         .route(
             "/api/assess/{token}/browser",
@@ -183,6 +199,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/assess/{token}/webrtc/signal",
             post(routes::assess::submit_webrtc_signal),
+        )
+        .route(
+            "/api/assess/{token}/webrtc/state",
+            post(routes::assess::submit_webrtc_state),
         )
         .route(
             "/api/assess/{token}/heartbeat",

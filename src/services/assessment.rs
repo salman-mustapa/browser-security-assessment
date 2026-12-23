@@ -1,17 +1,17 @@
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::db;
+use crate::db::sessions::VisitAcquisition;
 use crate::domain::assessment::{
     AssessmentEvent, BrowserAssessment, CameraAssessment, GeolocationAssessment,
 };
 use crate::domain::campaign::Campaign;
 use crate::domain::session::AssessmentSession;
 use crate::error::{AppError, AppResult};
-use crate::db::sessions::VisitAcquisition;
 use crate::events::{EventBus, RealtimeEvent};
 use crate::media_relay::MediaSignalHub;
 use crate::security::tokens::generate_hex_token;
@@ -48,7 +48,9 @@ impl SessionAccessError {
                 format!("This security assessment campaign is currently in '{status}' state.")
             }
             Self::Revoked => "An administrator has revoked this assessment session.".into(),
-            Self::Expired => "This assessment link has passed its configured expiration time.".into(),
+            Self::Expired => {
+                "This assessment link has passed its configured expiration time.".into()
+            }
             Self::VisitLimitReached => {
                 "This assessment link has reached its maximum permitted number of accesses.".into()
             }
@@ -112,15 +114,56 @@ pub struct CameraPayload {
 
 #[derive(Debug, Deserialize)]
 pub struct CameraStreamPayload {
-    pub status: String, // "active", "stopped", "error"
+    pub status: String, // "live" (or legacy "active"), "paused", "reconnecting", "unavailable" (or legacy "error"), "stopped", "idle"
     pub stream_width: Option<i64>,
     pub stream_height: Option<i64>,
     pub reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+pub struct VisibilityPayload {
+    pub state: String, // "visible" | "hidden"
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct HeartbeatPayload {
+    pub visibility: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct DisconnectPayload {
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub persisted: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WebRtcStatePayload {
+    pub status: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct IncompletePayload {
     pub reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionRecoveryState {
+    pub status: String,
+    pub connection_status: String,
+    pub consent_accepted: bool,
+    pub live_video_authorized: bool,
+    pub camera_stream_status: String,
+    pub webrtc_status: String,
+    pub last_seen_at: Option<String>,
+    pub last_gps_at: Option<String>,
+    pub last_latitude: Option<f64>,
+    pub last_longitude: Option<f64>,
+    pub last_accuracy_m: Option<f64>,
+    pub expires_at: String,
+    pub whatsapp_url: Option<String>,
 }
 
 pub async fn validate_session_access(
@@ -132,7 +175,8 @@ pub async fn validate_session_access(
         return Ok(Err(SessionAccessError::NotFound));
     };
 
-    let Some(campaign) = db::campaigns::find_campaign_by_id(pool, &session.campaign_id).await? else {
+    let Some(campaign) = db::campaigns::find_campaign_by_id(pool, &session.campaign_id).await?
+    else {
         return Ok(Err(SessionAccessError::NotFound));
     };
 
@@ -216,11 +260,33 @@ pub async fn open_assessment_session(
     )
     .await?
     {
-        VisitAcquisition::ReusedExisting { visit_count } => Ok(Ok(OpenedVisit {
-            visit_key_cookie: None,
-            visit_count,
-            is_new_visit: false,
-        })),
+        VisitAcquisition::ReusedExisting { visit_count } => {
+            if matches!(
+                ctx.session.connection_status.as_str(),
+                "background" | "stale" | "disconnected"
+            ) {
+                emit_event(
+                    pool,
+                    event_bus,
+                    &ctx.session.id,
+                    &ctx.campaign.id,
+                    "session_resumed",
+                    format!(
+                        "Participant recovered active session via reload/return (visit {visit_count}/{})",
+                        ctx.session.max_visits
+                    ),
+                    Some(json!({ "previous_connection_status": ctx.session.connection_status })),
+                    Some(ip_address),
+                    now_dt,
+                )
+                .await?;
+            }
+            Ok(Ok(OpenedVisit {
+                visit_key_cookie: None,
+                visit_count,
+                is_new_visit: false,
+            }))
+        }
         VisitAcquisition::NewVisit { visit_count } => {
             let who = ctx
                 .participant_name
@@ -256,6 +322,29 @@ pub async fn open_assessment_session(
     }
 }
 
+pub async fn get_session_recovery_state(
+    pool: &SqlitePool,
+    token: &str,
+    whatsapp_url: Option<String>,
+) -> AppResult<SessionRecoveryState> {
+    let ctx = require_valid_api_session(pool, token).await?;
+    Ok(SessionRecoveryState {
+        status: ctx.session.status,
+        connection_status: ctx.session.connection_status,
+        consent_accepted: ctx.session.consent_accepted_at.is_some(),
+        live_video_authorized: ctx.session.live_video_authorized == 1,
+        camera_stream_status: ctx.session.camera_stream_status,
+        webrtc_status: ctx.session.webrtc_status,
+        last_seen_at: ctx.session.last_seen_at,
+        last_gps_at: ctx.session.last_gps_at,
+        last_latitude: ctx.session.last_latitude,
+        last_longitude: ctx.session.last_longitude,
+        last_accuracy_m: ctx.session.last_accuracy_m,
+        expires_at: ctx.session.expires_at,
+        whatsapp_url,
+    })
+}
+
 pub async fn record_consent(
     pool: &SqlitePool,
     event_bus: &EventBus,
@@ -266,9 +355,8 @@ pub async fn record_consent(
     let ctx = require_valid_api_session(pool, token).await?;
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
-    db::sessions::touch_heartbeat(pool, &ctx.session.id, &now).await?;
     let allow_video = live_video_authorized && ctx.campaign.camera_enabled();
-    db::sessions::set_live_video_authorized(pool, &ctx.session.id, allow_video, &now).await?;
+    db::sessions::set_consent_and_live_video(pool, &ctx.session.id, allow_video, &now).await?;
 
     let summary = if allow_video {
         format!(
@@ -321,7 +409,7 @@ pub async fn record_browser_assessment(
     let ctx = require_valid_api_session(pool, token).await?;
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
-    db::sessions::touch_heartbeat(pool, &ctx.session.id, &now).await?;
+    db::sessions::touch_heartbeat(pool, &ctx.session.id, false, &now).await?;
 
     let clean_ua: String = user_agent.chars().take(512).collect();
     let parsed_ua = parse_user_agent(&clean_ua);
@@ -446,7 +534,8 @@ pub async fn record_geolocation_assessment(
 
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
-    db::sessions::touch_heartbeat(pool, &ctx.session.id, &now).await?;
+    let is_bg = ctx.session.connection_status == "background";
+    db::sessions::touch_heartbeat(pool, &ctx.session.id, is_bg, &now).await?;
 
     let row = GeolocationAssessment {
         id: Uuid::new_v4().to_string(),
@@ -466,7 +555,10 @@ pub async fn record_geolocation_assessment(
 
     db::assessments::insert_geolocation_assessment(pool, &row).await?;
 
-    // If required geolocation permission was denied/dismissed/unsupported, mark assessment incomplete
+    if let (Some(lat), Some(lon)) = (gps_lat, gps_lon) {
+        db::sessions::update_last_gps(pool, &ctx.session.id, lat, lon, gps_acc, &now).await?;
+    }
+
     if outcome != "granted" && !payload.is_update {
         db::sessions::mark_incomplete(pool, &ctx.session.id, &now).await?;
     }
@@ -479,7 +571,7 @@ pub async fn record_geolocation_assessment(
 
     let summary = if event_type == "geolocation_updated" {
         format!(
-            "Live location updated: {:.5}, {:.5} (±{:.0}m)",
+            "Location updated: {:.5}, {:.5} (±{:.0}m)",
             row.gps_latitude.unwrap_or_default(),
             row.gps_longitude.unwrap_or_default(),
             row.gps_accuracy_m.unwrap_or_default()
@@ -535,16 +627,17 @@ pub async fn record_camera_assessment(
 
     let initial_state = normalize_permission_state(&payload.initial_permission_state)?;
     let outcome = normalize_camera_outcome(&payload.outcome)?;
-    let stream_status = normalize_stream_status(
-        payload
-            .stream_status
-            .as_deref()
-            .unwrap_or(if outcome == "granted" { "idle" } else { "error" }),
-    )?;
+    let stream_status = normalize_stream_status(payload.stream_status.as_deref().unwrap_or(
+        if outcome == "granted" {
+            "idle"
+        } else {
+            "unavailable"
+        },
+    ))?;
 
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
-    db::sessions::touch_heartbeat(pool, &ctx.session.id, &now).await?;
+    db::sessions::touch_heartbeat(pool, &ctx.session.id, false, &now).await?;
 
     let row = CameraAssessment {
         id: Uuid::new_v4().to_string(),
@@ -622,40 +715,61 @@ pub async fn record_camera_stream_state(
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
 
-    if stream_status != "active" {
+    if matches!(stream_status, "stopped" | "unavailable") {
         media_hub.clear_session(&ctx.session.id);
     }
 
     db::sessions::update_camera_stream_status(pool, &ctx.session.id, stream_status, &now).await?;
-    db::assessments::update_latest_camera_stream(pool, &ctx.session.id, stream_status, width, height)
-        .await?;
+    db::assessments::update_latest_camera_stream(
+        pool,
+        &ctx.session.id,
+        stream_status,
+        width,
+        height,
+    )
+    .await?;
+
+    let reason_clean = payload
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
     let (event_type, summary) = match stream_status {
-        "active" => {
+        "live" => {
             let dims = match (width, height) {
                 (Some(w), Some(h)) => format!(" ({w}x{h})"),
                 _ => String::new(),
             };
-            (
-                "camera_stream_started",
-                format!("Live local camera preview stream active{dims}"),
-            )
+            ("camera_stream_started", format!("Camera stream LIVE{dims}"))
         }
-        "stopped" => {
-            let reason = payload
-                .reason
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("participant_control");
-            (
-                "camera_stream_stopped",
-                format!("Camera preview stream stopped ({reason})"),
-            )
-        }
+        "paused" => (
+            "camera_stream_paused",
+            format!(
+                "Camera stream PAUSED ({})",
+                reason_clean.unwrap_or("tab_backgrounded")
+            ),
+        ),
+        "reconnecting" => (
+            "camera_stream_reconnecting",
+            format!(
+                "Camera stream RECONNECTING ({})",
+                reason_clean.unwrap_or("recovering_stream")
+            ),
+        ),
+        "unavailable" => (
+            "camera_stream_unavailable",
+            format!(
+                "Camera stream UNAVAILABLE ({})",
+                reason_clean.unwrap_or("permission_or_device_error")
+            ),
+        ),
         _ => (
             "camera_stream_stopped",
-            "Camera stream failed to start or ended with error".to_string(),
+            format!(
+                "Camera stream STOPPED ({})",
+                reason_clean.unwrap_or("participant_control")
+            ),
         ),
     };
 
@@ -669,8 +783,141 @@ pub async fn record_camera_stream_state(
         Some(json!({
             "stream_status": stream_status,
             "width": width,
-            "height": height
+            "height": height,
+            "reason": reason_clean
         })),
+        Some(ip_address),
+        now_dt,
+    )
+    .await
+}
+
+pub async fn record_webrtc_state(
+    pool: &SqlitePool,
+    event_bus: &EventBus,
+    token: &str,
+    ip_address: &str,
+    payload: WebRtcStatePayload,
+) -> AppResult<()> {
+    let ctx = require_valid_api_session(pool, token).await?;
+    let status = normalize_webrtc_status(&payload.status)?;
+    let now_dt = Utc::now();
+    let now = now_dt.to_rfc3339();
+
+    db::sessions::update_webrtc_status(pool, &ctx.session.id, status, &now).await?;
+    let reason = payload
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let summary = match reason {
+        Some(r) => format!("WebRTC connection state: {status} ({r})"),
+        None => format!("WebRTC connection state: {status}"),
+    };
+
+    emit_event(
+        pool,
+        event_bus,
+        &ctx.session.id,
+        &ctx.campaign.id,
+        "webrtc_state_changed",
+        summary,
+        Some(json!({ "webrtc_status": status, "reason": reason })),
+        Some(ip_address),
+        now_dt,
+    )
+    .await
+}
+
+pub async fn record_visibility_change(
+    pool: &SqlitePool,
+    event_bus: &EventBus,
+    token: &str,
+    ip_address: &str,
+    payload: VisibilityPayload,
+) -> AppResult<String> {
+    let ctx = require_valid_api_session(pool, token).await?;
+    let now_dt = Utc::now();
+    let now = now_dt.to_rfc3339();
+    let vis = payload.state.trim().to_ascii_lowercase();
+    let reason = payload
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    match vis.as_str() {
+        "hidden" => {
+            let prev = ctx.session.connection_status.clone();
+            db::sessions::mark_background(pool, &ctx.session.id, reason, &now).await?;
+            if prev != "background" {
+                let summary = match reason {
+                    Some(r) => format!("Participant moved assessment tab to background ({r})"),
+                    None => "Participant moved assessment tab to background".to_string(),
+                };
+                emit_event(
+                    pool,
+                    event_bus,
+                    &ctx.session.id,
+                    &ctx.campaign.id,
+                    "session_background",
+                    summary,
+                    Some(json!({ "reason": reason })),
+                    Some(ip_address),
+                    now_dt,
+                )
+                .await?;
+            }
+            Ok("background".to_string())
+        }
+        "visible" => {
+            let prev = ctx.session.connection_status.clone();
+            db::sessions::touch_heartbeat(pool, &ctx.session.id, false, &now).await?;
+            if prev != "active" {
+                emit_event(
+                    pool,
+                    event_bus,
+                    &ctx.session.id,
+                    &ctx.campaign.id,
+                    "session_resumed",
+                    format!("Participant returned to assessment tab (recovered from {prev})"),
+                    Some(json!({ "previous_state": prev })),
+                    Some(ip_address),
+                    now_dt,
+                )
+                .await?;
+            }
+            Ok("active".to_string())
+        }
+        _ => Err(AppError::Validation(
+            "Visibility state must be 'visible' or 'hidden'.".into(),
+        )),
+    }
+}
+
+pub async fn record_whatsapp_opened(
+    pool: &SqlitePool,
+    event_bus: &EventBus,
+    token: &str,
+    ip_address: &str,
+) -> AppResult<()> {
+    let ctx = require_valid_api_session(pool, token).await?;
+    let now_dt = Utc::now();
+    let now = now_dt.to_rfc3339();
+
+    // Opening WhatsApp in a separate tab keeps the session alive in background state
+    db::sessions::mark_background(pool, &ctx.session.id, Some("whatsapp_opened"), &now).await?;
+
+    emit_event(
+        pool,
+        event_bus,
+        &ctx.session.id,
+        &ctx.campaign.id,
+        "whatsapp_opened",
+        "Participant opened WhatsApp in a separate tab (session remains active in background)"
+            .to_string(),
+        Some(json!({ "connection_status": "background" })),
         Some(ip_address),
         now_dt,
     )
@@ -682,86 +929,128 @@ pub async fn record_heartbeat(
     event_bus: &EventBus,
     token: &str,
     ip_address: &str,
-) -> AppResult<()> {
+    payload: HeartbeatPayload,
+) -> AppResult<AssessmentSession> {
     let ctx = require_valid_api_session(pool, token).await?;
-    let was_disconnected = ctx.session.connection_status == "disconnected";
+    let prev = ctx.session.connection_status.clone();
+    let is_hidden = payload
+        .visibility
+        .as_deref()
+        .map(|v| v.eq_ignore_ascii_case("hidden"))
+        .unwrap_or(false);
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
 
-    db::sessions::touch_heartbeat(pool, &ctx.session.id, &now).await?;
+    db::sessions::touch_heartbeat(pool, &ctx.session.id, is_hidden, &now).await?;
 
-    if was_disconnected {
+    if matches!(prev.as_str(), "stale" | "disconnected") {
+        let target = if is_hidden { "background" } else { "active" };
         emit_event(
             pool,
             event_bus,
             &ctx.session.id,
             &ctx.campaign.id,
-            "session_opened",
-            "Participant reconnected to active assessment session".to_string(),
-            Some(json!({ "reconnected": true })),
+            "session_resumed",
+            format!("Participant heartbeat resumed ({prev} → {target})"),
+            Some(json!({ "previous_state": prev, "new_state": target })),
             Some(ip_address),
             now_dt,
         )
         .await?;
     }
 
-    Ok(())
+    db::sessions::find_by_id(pool, &ctx.session.id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Session not found.".into()))
 }
 
+/// Handles `pagehide` beacons and explicit disconnect signals.
+/// Crucially, `pagehide` alone NEVER immediately marks a session disconnected or completed:
+/// it transitions the session to `background` with a grace period so app switches,
+/// WhatsApp tabs, and page reloads can seamlessly recover.
 pub async fn record_disconnect(
     pool: &SqlitePool,
     event_bus: &EventBus,
     media_hub: &MediaSignalHub,
     token: &str,
     ip_address: &str,
+    payload: DisconnectPayload,
 ) -> AppResult<()> {
     let Some(session) = db::sessions::find_by_token(pool, token).await? else {
         return Ok(());
     };
-    media_hub.clear_session(&session.id);
-    if session.status == "completed" || session.status == "revoked" {
+    if matches!(session.status.as_str(), "completed" | "revoked" | "expired") {
         return Ok(());
     }
 
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
-    let was_cam_active = session.camera_stream_status == "active";
-    let changed = db::sessions::mark_disconnected(pool, &session.id, &now).await?;
-    if changed == 0 {
-        return Ok(());
-    }
+    let reason = payload
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("pagehide");
 
-    if was_cam_active {
-        let _ = db::assessments::update_latest_camera_stream(
-            pool,
-            &session.id,
-            "stopped",
-            None,
-            None,
-        )
-        .await;
-        emit_event(
+    if reason == "explicit_disconnect" {
+        media_hub.clear_session(&session.id);
+        let was_cam_live = matches!(
+            session.camera_stream_status.as_str(),
+            "live" | "paused" | "reconnecting"
+        );
+        let changed = db::sessions::mark_disconnected(pool, &session.id, reason, &now).await?;
+        if changed == 0 {
+            return Ok(());
+        }
+        if was_cam_live {
+            let _ = db::assessments::update_latest_camera_stream(
+                pool,
+                &session.id,
+                "stopped",
+                None,
+                None,
+            )
+            .await;
+            emit_event(
+                pool,
+                event_bus,
+                &session.id,
+                &session.campaign_id,
+                "camera_stream_stopped",
+                "Camera stream stopped (explicit disconnect)".to_string(),
+                Some(json!({ "reason": reason })),
+                Some(ip_address),
+                now_dt,
+            )
+            .await?;
+        }
+        return emit_event(
             pool,
             event_bus,
             &session.id,
             &session.campaign_id,
-            "camera_stream_stopped",
-            "Camera stream stopped (browser closed / unloaded)".to_string(),
-            Some(json!({ "reason": "page_unload" })),
+            "session_disconnected",
+            "Participant explicitly disconnected from assessment".to_string(),
+            Some(json!({ "reason": reason })),
             Some(ip_address),
             now_dt,
         )
-        .await?;
+        .await;
     }
 
+    // `pagehide` signal: enter background + grace period; server heartbeat sweep handles true timeouts
+    db::sessions::mark_background(pool, &session.id, Some("pagehide_grace_period"), &now).await?;
     emit_event(
         pool,
         event_bus,
         &session.id,
         &session.campaign_id,
-        "session_disconnected",
-        "Participant disconnected (browser tab closed or navigated away)".to_string(),
-        Some(json!({ "reason": "page_unload" })),
+        "pagehide_signal",
+        format!(
+            "Page lifecycle signal ({reason}, persisted={}) — awaiting recovery within grace period",
+            payload.persisted
+        ),
+        Some(json!({ "reason": reason, "persisted": payload.persisted })),
         Some(ip_address),
         now_dt,
     )
@@ -809,12 +1098,15 @@ pub async fn complete_assessment(
     let ctx = require_valid_api_session(pool, token).await?;
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
-    let was_cam_active = ctx.session.camera_stream_status == "active";
+    let was_cam_live = matches!(
+        ctx.session.camera_stream_status.as_str(),
+        "live" | "paused" | "reconnecting"
+    );
 
     media_hub.clear_session(&ctx.session.id);
     db::sessions::mark_completed(pool, &ctx.session.id, &now).await?;
 
-    if was_cam_active {
+    if was_cam_live {
         let _ = db::assessments::update_latest_camera_stream(
             pool,
             &ctx.session.id,
@@ -954,9 +1246,27 @@ fn normalize_camera_outcome(raw: &str) -> AppResult<&'static str> {
 fn normalize_stream_status(raw: &str) -> AppResult<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "idle" => Ok("idle"),
-        "active" => Ok("active"),
+        "live" | "active" => Ok("live"),
+        "paused" => Ok("paused"),
+        "reconnecting" => Ok("reconnecting"),
+        "unavailable" | "error" => Ok("unavailable"),
         "stopped" => Ok("stopped"),
-        "error" => Ok("error"),
         _ => Err(AppError::Validation("Invalid camera stream status.".into())),
+    }
+}
+
+fn normalize_webrtc_status(raw: &str) -> AppResult<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "idle" => Ok("idle"),
+        "connecting" => Ok("connecting"),
+        "connected" => Ok("connected"),
+        "reconnecting" => Ok("reconnecting"),
+        "relay_fallback" => Ok("relay_fallback"),
+        "disconnected" => Ok("disconnected"),
+        "failed" => Ok("failed"),
+        "closed" => Ok("closed"),
+        _ => Err(AppError::Validation(
+            "Invalid WebRTC connection status.".into(),
+        )),
     }
 }

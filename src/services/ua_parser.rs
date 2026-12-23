@@ -46,7 +46,10 @@ fn detect_browser(ua: &str, lower: &str) -> (String, Option<String>) {
         return ("Microsoft Edge".into(), extract_version_after(ua, "EdgA/"));
     }
     if lower.contains("edgios/") {
-        return ("Microsoft Edge".into(), extract_version_after(ua, "EdgiOS/"));
+        return (
+            "Microsoft Edge".into(),
+            extract_version_after(ua, "EdgiOS/"),
+        );
     }
     if lower.contains("opr/") {
         return ("Opera".into(), extract_version_after(ua, "OPR/"));
@@ -73,7 +76,8 @@ fn detect_browser(ua: &str, lower: &str) -> (String, Option<String>) {
         return ("Chromium".into(), extract_version_after(ua, "Chromium/"));
     }
     if lower.contains("safari/") && !lower.contains("chrome/") {
-        let ver = extract_version_after(ua, "Version/").or_else(|| extract_version_after(ua, "Safari/"));
+        let ver =
+            extract_version_after(ua, "Version/").or_else(|| extract_version_after(ua, "Safari/"));
         return ("Safari".into(), ver);
     }
     if lower.contains("curl/") {
@@ -124,7 +128,10 @@ fn detect_device(lower: &str) -> String {
     {
         return "bot".to_string();
     }
-    if lower.contains("ipad") || lower.contains("tablet") || (lower.contains("android") && !lower.contains("mobile")) {
+    if lower.contains("ipad")
+        || lower.contains("tablet")
+        || (lower.contains("android") && !lower.contains("mobile"))
+    {
         return "tablet".to_string();
     }
     if lower.contains("mobile") || lower.contains("iphone") || lower.contains("ipod") {

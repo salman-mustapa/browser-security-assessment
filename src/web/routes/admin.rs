@@ -130,9 +130,10 @@ pub async fn update_user(
     verify_csrf(&user.csrf_token, &headers, form._csrf.as_deref())?;
     let ua = extract_user_agent(&headers);
 
-    let role = UserRole::parse(&form.role)
-        .ok_or_else(|| AppError::Validation("Invalid role.".into()))?;
-    let is_active = form.is_active.as_deref() == Some("1") || form.is_active.as_deref() == Some("on");
+    let role =
+        UserRole::parse(&form.role).ok_or_else(|| AppError::Validation("Invalid role.".into()))?;
+    let is_active =
+        form.is_active.as_deref() == Some("1") || form.is_active.as_deref() == Some("on");
 
     services::auth::update_staff_user(
         &state.pool,
@@ -219,7 +220,9 @@ pub async fn update_retention_settings(
         cookie_secure: state.config.cookie_secure,
         trust_proxy_headers: state.config.trust_proxy_headers,
         geoip_loaded: state.geoip.is_loaded(),
-        flash_message: Some(format!("Default data retention policy updated to {days} days.")),
+        flash_message: Some(format!(
+            "Default data retention policy updated to {days} days."
+        )),
     }))
 }
 
@@ -236,11 +239,9 @@ pub async fn run_retention_now(
     verify_csrf(&user.csrf_token, &headers, form._csrf.as_deref())?;
     let ua = extract_user_agent(&headers);
 
-    let summary = services::retention::run_retention_cycle(
-        &state.pool,
-        state.config.default_retention_days,
-    )
-    .await?;
+    let summary =
+        services::retention::run_retention_cycle(&state.pool, state.config.default_retention_days)
+            .await?;
 
     record_audit(
         &state.pool,

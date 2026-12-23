@@ -206,6 +206,26 @@ pub async fn latest_geo_for_session(
     Ok(row)
 }
 
+pub async fn list_geo_history_for_session(
+    pool: &SqlitePool,
+    session_id: &str,
+    limit: i64,
+) -> AppResult<Vec<GeolocationAssessment>> {
+    let rows = sqlx::query_as::<_, GeolocationAssessment>(
+        "SELECT id, session_id, campaign_id, api_supported, initial_permission_state, \
+         outcome, source_type, gps_latitude, gps_longitude, gps_accuracy_m, \
+         response_ms, error_code, recorded_at \
+         FROM geolocation_assessments \
+         WHERE session_id = ? AND outcome = 'granted' AND gps_latitude IS NOT NULL AND gps_longitude IS NOT NULL \
+         ORDER BY recorded_at DESC LIMIT ?",
+    )
+    .bind(session_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn latest_camera_for_session(
     pool: &SqlitePool,
     session_id: &str,

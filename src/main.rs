@@ -34,7 +34,8 @@ async fn main() -> ExitCode {
     let bind_addr = config.bind_addr();
     let retention_days = config.default_retention_days;
     let retention_interval = config.retention_interval_secs;
-    let heartbeat_timeout_secs = config.heartbeat_timeout_secs;
+    let stale_after_secs = config.stale_after_secs;
+    let disconnect_grace_secs = config.disconnect_grace_secs;
 
     let (router, state) = match build_application(config).await {
         Ok(app) => app,
@@ -55,7 +56,8 @@ async fn main() -> ExitCode {
         state.pool.clone(),
         state.event_bus.clone(),
         state.media_hub.clone(),
-        heartbeat_timeout_secs,
+        stale_after_secs,
+        disconnect_grace_secs,
         shutdown_rx,
     );
 
@@ -131,10 +133,10 @@ async fn shutdown_signal() {
 
 async fn run_healthcheck(port: u16) -> anyhow::Result<bool> {
     let addr = format!("127.0.0.1:{port}");
-    let mut stream = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(&addr)).await??;
-    let req = format!(
-        "GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-    );
+    let mut stream =
+        tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(&addr)).await??;
+    let req =
+        format!("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes()).await?;
     let mut buf = [0u8; 512];
     let n = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut buf)).await??;

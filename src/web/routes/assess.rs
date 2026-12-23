@@ -20,11 +20,13 @@ use crate::error::{AppError, AppResult};
 use crate::events::RealtimeEvent;
 use crate::security::rate_limit::RateLimitScope;
 use crate::services::assessment::{
-    complete_assessment, mark_assessment_incomplete, open_assessment_session,
-    record_browser_assessment, record_camera_assessment, record_camera_stream_state,
-    record_consent, record_disconnect, record_geolocation_assessment, record_heartbeat,
+    complete_assessment, get_session_recovery_state, mark_assessment_incomplete,
+    open_assessment_session, record_browser_assessment, record_camera_assessment,
+    record_camera_stream_state, record_consent, record_disconnect, record_geolocation_assessment,
+    record_heartbeat, record_visibility_change, record_webrtc_state, record_whatsapp_opened,
     require_live_video_session, validate_session_access, BrowserPayload, CameraPayload,
-    CameraStreamPayload, GeolocationPayload, IncompletePayload,
+    CameraStreamPayload, DisconnectPayload, GeolocationPayload, HeartbeatPayload,
+    IncompletePayload, VisibilityPayload, WebRtcStatePayload,
 };
 use crate::state::AppState;
 use crate::web::extractors::{
@@ -68,7 +70,6 @@ fn build_whatsapp_url(
         .map(|s| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>())
         .filter(|s| s.len() >= 8 && s.len() <= 15)?;
 
-    // Use standard wa.me URL without forcing a manually composed message
     let msg = campaign_msg
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -109,8 +110,6 @@ pub async fn assessment_page(
         return Err(AppError::TooManyRequests);
     }
 
-    // Validate campaign/expiry/revocation without pre-checking visit_count;
-    // distinct visit acquisition enforces `visit_count < max_visits` atomically in SQL.
     match validate_session_access(&state.pool, &token, false).await? {
         Ok(ctx) => {
             let ua = extract_user_agent(&headers);
@@ -142,6 +141,8 @@ pub async fn assessment_page(
 
             let collect_geolocation = ctx.campaign.geolocation_enabled();
             let collect_camera_permission = ctx.campaign.camera_enabled();
+            let consent_accepted = ctx.session.consent_accepted_at.is_some();
+            let live_video_authorized = ctx.session.live_video_authorized == 1;
             let whatsapp_url = build_whatsapp_url(
                 ctx.campaign.whatsapp_number.as_deref(),
                 ctx.campaign.whatsapp_message.as_deref(),
@@ -156,6 +157,8 @@ pub async fn assessment_page(
                 token: token.clone(),
                 collect_geolocation,
                 collect_camera_permission,
+                consent_accepted,
+                live_video_authorized,
                 whatsapp_url,
             })
             .into_response();
@@ -189,6 +192,30 @@ pub async fn assessment_page(
     }
 }
 
+/// Session recovery endpoint called on reload, `pageshow`, or returning from WhatsApp/another app.
+pub async fn session_state(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Path(token): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    if !state.rate_limiter.check(RateLimitScope::Admin, &ip) {
+        return Err(AppError::TooManyRequests);
+    }
+
+    let whatsapp_url = match validate_session_access(&state.pool, &token, false).await? {
+        Ok(ctx) => build_whatsapp_url(
+            ctx.campaign.whatsapp_number.as_deref(),
+            ctx.campaign.whatsapp_message.as_deref(),
+            state.config.default_whatsapp_number.as_deref(),
+            &state.config.default_whatsapp_message,
+        ),
+        Err(err) => return Err(AppError::BadRequest(err.description())),
+    };
+
+    let recovery = get_session_recovery_state(&state.pool, &token, whatsapp_url).await?;
+    Ok(Json(recovery))
+}
+
 pub async fn submit_consent(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -199,9 +226,45 @@ pub async fn submit_consent(
         return Err(AppError::TooManyRequests);
     }
 
-    let live_video = payload.map(|Json(p)| p.live_video_authorized).unwrap_or(false);
+    let live_video = payload
+        .map(|Json(p)| p.live_video_authorized)
+        .unwrap_or(false);
     record_consent(&state.pool, &state.event_bus, &token, live_video, &ip).await?;
-    Ok(Json(json!({ "status": "ok", "live_video_authorized": live_video })))
+    Ok(Json(
+        json!({ "status": "ok", "live_video_authorized": live_video }),
+    ))
+}
+
+pub async fn submit_visibility(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Path(token): Path<String>,
+    Json(payload): Json<VisibilityPayload>,
+) -> AppResult<impl IntoResponse> {
+    if !state.rate_limiter.check(RateLimitScope::Admin, &ip) {
+        return Err(AppError::TooManyRequests);
+    }
+
+    let new_state =
+        record_visibility_change(&state.pool, &state.event_bus, &token, &ip, payload).await?;
+    Ok(Json(
+        json!({ "status": "ok", "connection_status": new_state }),
+    ))
+}
+
+pub async fn submit_whatsapp_opened(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Path(token): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    if !state.rate_limiter.check(RateLimitScope::Assess, &ip) {
+        return Err(AppError::TooManyRequests);
+    }
+
+    record_whatsapp_opened(&state.pool, &state.event_bus, &token, &ip).await?;
+    Ok(Json(
+        json!({ "status": "ok", "connection_status": "background" }),
+    ))
 }
 
 pub async fn submit_browser(
@@ -229,7 +292,6 @@ pub async fn submit_browser(
     )
     .await?;
 
-    // Return minimal acknowledgement; technical browser details belong exclusively in admin dashboard
     Ok(Json(json!({
         "status": "ok",
         "browser": result.browser_name,
@@ -244,7 +306,7 @@ pub async fn submit_geolocation(
     Path(token): Path<String>,
     Json(payload): Json<GeolocationPayload>,
 ) -> AppResult<impl IntoResponse> {
-    if !state.rate_limiter.check(RateLimitScope::Assess, &ip) {
+    if !state.rate_limiter.check(RateLimitScope::Admin, &ip) {
         return Err(AppError::TooManyRequests);
     }
 
@@ -286,7 +348,7 @@ pub async fn submit_camera_stream(
     Path(token): Path<String>,
     Json(payload): Json<CameraStreamPayload>,
 ) -> AppResult<impl IntoResponse> {
-    if !state.rate_limiter.check(RateLimitScope::Assess, &ip) {
+    if !state.rate_limiter.check(RateLimitScope::Admin, &ip) {
         return Err(AppError::TooManyRequests);
     }
 
@@ -299,6 +361,20 @@ pub async fn submit_camera_stream(
         payload,
     )
     .await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+pub async fn submit_webrtc_state(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Path(token): Path<String>,
+    Json(payload): Json<WebRtcStatePayload>,
+) -> AppResult<impl IntoResponse> {
+    if !state.rate_limiter.check(RateLimitScope::Admin, &ip) {
+        return Err(AppError::TooManyRequests);
+    }
+
+    record_webrtc_state(&state.pool, &state.event_bus, &token, &ip, payload).await?;
     Ok(Json(json!({ "status": "ok" })))
 }
 
@@ -355,10 +431,11 @@ pub async fn submit_webrtc_signal(
     let ctx = require_live_video_session(&state.pool, &token).await?;
     let kind = payload.kind.trim().to_ascii_lowercase();
     if !matches!(kind.as_str(), "offer" | "ice" | "relay_active") {
-        return Err(AppError::Validation("Invalid signaling message type.".into()));
+        return Err(AppError::Validation(
+            "Invalid signaling message type.".into(),
+        ));
     }
 
-    // Forward strictly in-memory over EventBus to authenticated admin dashboards (never persisted)
     state.event_bus.publish(RealtimeEvent {
         id: Uuid::new_v4().to_string(),
         event_type: "webrtc_signal".to_string(),
@@ -394,7 +471,7 @@ pub async fn submit_camera_frame(
     }
 
     let ctx = require_live_video_session(&state.pool, &token).await?;
-    if ctx.session.camera_stream_status != "active" {
+    if ctx.session.camera_stream_status != "live" {
         return Err(AppError::Forbidden);
     }
 
@@ -426,22 +503,39 @@ pub async fn submit_heartbeat(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
+    payload: Option<Json<HeartbeatPayload>>,
 ) -> AppResult<impl IntoResponse> {
     if !state.rate_limiter.check(RateLimitScope::Admin, &ip) {
         return Err(AppError::TooManyRequests);
     }
 
-    record_heartbeat(&state.pool, &state.event_bus, &token, &ip).await?;
-    Ok(Json(json!({ "status": "connected" })))
+    let body = payload.map(|Json(p)| p).unwrap_or_default();
+    let updated = record_heartbeat(&state.pool, &state.event_bus, &token, &ip, body).await?;
+    Ok(Json(json!({
+        "status": updated.status,
+        "connection_status": updated.connection_status,
+        "live_video_authorized": updated.live_video_authorized == 1,
+        "camera_stream_status": updated.camera_stream_status
+    })))
 }
 
 pub async fn submit_disconnect(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
+    payload: Option<Json<DisconnectPayload>>,
 ) -> AppResult<impl IntoResponse> {
-    record_disconnect(&state.pool, &state.event_bus, &state.media_hub, &token, &ip).await?;
-    Ok(Json(json!({ "status": "disconnected" })))
+    let body = payload.map(|Json(p)| p).unwrap_or_default();
+    record_disconnect(
+        &state.pool,
+        &state.event_bus,
+        &state.media_hub,
+        &token,
+        &ip,
+        body,
+    )
+    .await?;
+    Ok(Json(json!({ "status": "ok" })))
 }
 
 pub async fn submit_incomplete(

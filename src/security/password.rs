@@ -5,8 +5,8 @@ use argon2::{Algorithm, Argon2, Params, Version};
 
 fn argon2_instance() -> Result<Argon2<'static>> {
     // OWASP-aligned Argon2id parameters tuned for responsive self-hosted servers (19 MiB, 2 iters, 1 lane)
-    let params = Params::new(19_456, 2, 1, None)
-        .map_err(|e| anyhow!("Invalid Argon2id parameters: {e}"))?;
+    let params =
+        Params::new(19_456, 2, 1, None).map_err(|e| anyhow!("Invalid Argon2id parameters: {e}"))?;
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 

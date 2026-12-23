@@ -21,7 +21,11 @@ pub async fn init_pool(database_url: &str) -> Result<SqlitePool> {
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5));
 
-    let max_conns = if database_url.contains(":memory:") { 1 } else { 8 };
+    let max_conns = if database_url.contains(":memory:") {
+        1
+    } else {
+        8
+    };
 
     let pool = SqlitePoolOptions::new()
         .max_connections(max_conns)

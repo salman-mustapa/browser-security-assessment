@@ -11,6 +11,26 @@
       .replace(/'/g, "&#39;");
   }
 
+  function formatWita(iso) {
+    if (!iso) return "";
+    try {
+      return (
+        new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Makassar",
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false
+        }).format(new Date(iso)) + " WITA"
+      );
+    } catch (_) {
+      return iso;
+    }
+  }
+
   function initMapElement(el) {
     if (typeof L === "undefined") return;
 
@@ -32,7 +52,6 @@
       boxZoom: true
     });
 
-    // Free, zero-API-key basemaps with instant layer switcher
     var osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: "&copy; OpenStreetMap contributors"
@@ -60,7 +79,6 @@
       "Esri Satellite": esriSatelliteLayer
     };
 
-    // Select active basemap matching configured URL
     if (configuredUrl.indexOf("World_Imagery") !== -1) {
       esriSatelliteLayer.addTo(map);
     } else if (configuredUrl.indexOf("arcgisonline.com") !== -1) {
@@ -80,6 +98,7 @@
     L.control.layers(baseLayers, null, { position: "topright", collapsed: true }).addTo(map);
 
     var ipLayer = L.layerGroup().addTo(map);
+    var historyLayer = L.layerGroup().addTo(map);
     var gpsLayer = L.layerGroup().addTo(map);
 
     var countEl = document.querySelector('[data-map-counts="' + el.id + '"]');
@@ -106,8 +125,13 @@
     }
     if (toggleGps) {
       toggleGps.addEventListener("change", function () {
-        if (toggleGps.checked) map.addLayer(gpsLayer);
-        else map.removeLayer(gpsLayer);
+        if (toggleGps.checked) {
+          map.addLayer(historyLayer);
+          map.addLayer(gpsLayer);
+        } else {
+          map.removeLayer(historyLayer);
+          map.removeLayer(gpsLayer);
+        }
       });
     }
     if (recenterBtn) {
@@ -137,9 +161,11 @@
 
     function renderPoints(points) {
       ipLayer.clearLayers();
+      historyLayer.clearLayers();
       gpsLayer.clearLayers();
 
       var bounds = [];
+      var historyCoords = [];
       var ipCount = 0;
       var gpsCount = 0;
       var gpsLatest = null;
@@ -148,27 +174,35 @@
       (points || []).forEach(function (pt) {
         if (typeof pt.latitude !== "number" || typeof pt.longitude !== "number") return;
         var latLng = [pt.latitude, pt.longitude];
-        bounds.push(latLng);
+        var witaTime = formatWita(pt.recorded_at);
 
-        var who = pt.participant_name ? escapeHtml(pt.participant_name) : "Unassigned";
-        var witaTime = "";
-        if (pt.recorded_at) {
-          try {
-            witaTime =
-              new Intl.DateTimeFormat("en-GB", {
-                timeZone: "Asia/Makassar",
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-                hour12: false
-              }).format(new Date(pt.recorded_at)) + " WITA";
-          } catch (_) {
-            witaTime = pt.recorded_at;
-          }
+        if (pt.source === "browser_gps_history") {
+          historyCoords.push(latLng);
+          L.circleMarker(latLng, {
+            radius: 4,
+            color: "#1D4ED8",
+            fillColor: "#60A5FA",
+            fillOpacity: 0.75,
+            weight: 1.5
+          })
+            .bindPopup(
+              '<div class="text-xs leading-relaxed">' +
+                '<div class="font-semibold text-slate-900">Location History</div>' +
+                '<div class="font-mono text-[11px] text-slate-600">' +
+                pt.latitude.toFixed(6) + ", " + pt.longitude.toFixed(6) +
+                "</div>" +
+                (typeof pt.accuracy_m === "number"
+                  ? '<div class="text-[11px] text-slate-500">Accuracy: ±' + Math.round(pt.accuracy_m) + "m</div>"
+                  : "") +
+                (witaTime ? '<div class="text-[11px] text-slate-500">' + escapeHtml(witaTime) + "</div>" : "") +
+                "</div>"
+            )
+            .addTo(historyLayer);
+          return;
         }
+
+        bounds.push(latLng);
+        var who = pt.participant_name ? escapeHtml(pt.participant_name) : "Unassigned";
         var popupHtml =
           '<div class="text-xs leading-relaxed">' +
           '<div class="font-semibold text-slate-900">' + escapeHtml(pt.campaign_name || "Session") + "</div>" +
@@ -186,20 +220,23 @@
         if (pt.source === "browser_gps") {
           gpsCount += 1;
           gpsLatest = latLng;
+          var isLivePoint = pt.label && pt.label.indexOf("LIVE") === 0;
           latestLabel =
-            "Live GPS: " +
+            (isLivePoint ? "LIVE GPS: " : "Last Known GPS: ") +
             pt.latitude.toFixed(6) +
             ", " +
             pt.longitude.toFixed(6) +
             (typeof pt.accuracy_m === "number" ? " (±" + Math.round(pt.accuracy_m) + "m)" : "") +
-            (witaTime ? " · " + witaTime : "");
+            (witaTime ? " · " + witaTime : "") +
+            (historyCoords.length > 1 ? " · " + historyCoords.length + " history pts" : "");
 
           var marker = L.circleMarker(latLng, {
             radius: 8,
-            color: "#1E40AF",
-            fillColor: "#1D4ED8",
+            color: isLivePoint ? "#0F766E" : "#334155",
+            fillColor: isLivePoint ? "#1D4ED8" : "#64748B",
             fillOpacity: 0.9,
-            weight: 2.5
+            weight: 2.5,
+            dashArray: isLivePoint ? null : "3,3"
           })
             .bindPopup(popupHtml)
             .addTo(gpsLayer);
@@ -211,8 +248,8 @@
           if (typeof pt.accuracy_m === "number" && pt.accuracy_m > 0 && pt.accuracy_m < 50000) {
             L.circle(latLng, {
               radius: pt.accuracy_m,
-              color: "#1D4ED8",
-              fillColor: "#93C5FD",
+              color: isLivePoint ? "#1D4ED8" : "#64748B",
+              fillColor: isLivePoint ? "#93C5FD" : "#CBD5E1",
               fillOpacity: 0.18,
               weight: 1.2
             }).addTo(gpsLayer);
@@ -231,6 +268,15 @@
             .addTo(ipLayer);
         }
       });
+
+      if (historyCoords.length >= 2) {
+        L.polyline(historyCoords, {
+          color: "#2563EB",
+          weight: 3,
+          opacity: 0.65,
+          dashArray: "6,4"
+        }).addTo(historyLayer);
+      }
 
       lastBounds = bounds;
       latestGpsLatLng = gpsLatest;
@@ -282,7 +328,12 @@
           detail.event_type === "browser_collected" ||
           detail.event_type === "geolocation_permission_result" ||
           detail.event_type === "geolocation_updated" ||
-          detail.event_type === "geolocation_checked"
+          detail.event_type === "geolocation_checked" ||
+          detail.event_type === "session_background" ||
+          detail.event_type === "session_resumed" ||
+          detail.event_type === "session_stale" ||
+          detail.event_type === "session_disconnected" ||
+          detail.event_type === "session_completed"
         ) {
           fetchAndRender();
         }

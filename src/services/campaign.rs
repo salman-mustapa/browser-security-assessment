@@ -138,7 +138,11 @@ pub async fn create_campaign(
         },
         authorization_notice: notice.to_string(),
         collect_geolocation: if input.collect_geolocation { 1 } else { 0 },
-        collect_camera_permission: if input.collect_camera_permission { 1 } else { 0 },
+        collect_camera_permission: if input.collect_camera_permission {
+            1
+        } else {
+            0
+        },
         default_session_ttl_hours: ttl,
         default_max_visits: max_visits,
         retention_days: retention,
@@ -242,7 +246,11 @@ pub async fn update_campaign(
         status: input.status.as_str().to_string(),
         authorization_notice: notice.to_string(),
         collect_geolocation: if input.collect_geolocation { 1 } else { 0 },
-        collect_camera_permission: if input.collect_camera_permission { 1 } else { 0 },
+        collect_camera_permission: if input.collect_camera_permission {
+            1
+        } else {
+            0
+        },
         default_session_ttl_hours: input.default_session_ttl_hours.clamp(1, 2160),
         default_max_visits: input.default_max_visits.clamp(1, 50),
         retention_days: input.retention_days.map(|d| d.clamp(1, 3650)),
@@ -564,8 +572,13 @@ pub async fn create_assessment_session(
         .ok_or_else(|| AppError::NotFound("Campaign not found.".into()))?;
 
     if let Some(ref pid) = input.participant_id {
-        if db::campaigns::find_participant_by_id(pool, pid).await?.is_none() {
-            return Err(AppError::NotFound("Selected participant does not exist.".into()));
+        if db::campaigns::find_participant_by_id(pool, pid)
+            .await?
+            .is_none()
+        {
+            return Err(AppError::NotFound(
+                "Selected participant does not exist.".into(),
+            ));
         }
     }
 
@@ -587,8 +600,10 @@ pub async fn create_assessment_session(
         status: "pending".to_string(),
         connection_status: "idle".to_string(),
         camera_stream_status: "idle".to_string(),
+        webrtc_status: "idle".to_string(),
         live_video_authorized: 0,
         live_video_authorized_at: None,
+        consent_accepted_at: None,
         max_visits,
         visit_count: 0,
         expires_at: (now_dt + Duration::hours(ttl_hours)).to_rfc3339(),
@@ -597,8 +612,15 @@ pub async fn create_assessment_session(
         revocation_reason: None,
         first_accessed_at: None,
         last_heartbeat_at: None,
+        last_seen_at: None,
         last_activity_at: Some(now_dt.to_rfc3339()),
+        last_gps_at: None,
+        last_latitude: None,
+        last_longitude: None,
+        last_accuracy_m: None,
+        background_since: None,
         disconnected_at: None,
+        disconnect_reason: None,
         completed_at: None,
         created_by: Some(actor.user_id.clone()),
         created_at: now_dt.to_rfc3339(),
@@ -677,7 +699,9 @@ pub async fn revoke_assessment_session(
         campaign_id: existing.campaign_id.clone(),
         event_type: "session_revoked".to_string(),
         summary: summary.clone(),
-        metadata_json: Some(json!({ "revoked_by": actor.email, "reason": cleaned_reason }).to_string()),
+        metadata_json: Some(
+            json!({ "revoked_by": actor.email, "reason": cleaned_reason }).to_string(),
+        ),
         ip_address: ip_address.map(ToString::to_string),
         created_at: now,
     };

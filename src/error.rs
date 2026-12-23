@@ -56,10 +56,14 @@ impl AppError {
         match self {
             Self::Unauthorized => "Authentication required.".to_string(),
             Self::Forbidden => "You do not have permission to perform this action.".to_string(),
-            Self::CsrfInvalid => "Security verification (CSRF) failed. Please refresh and try again.".to_string(),
+            Self::CsrfInvalid => {
+                "Security verification (CSRF) failed. Please refresh and try again.".to_string()
+            }
             Self::NotFound(msg) => msg.clone(),
             Self::BadRequest(msg) | Self::Conflict(msg) | Self::Validation(msg) => msg.clone(),
-            Self::TooManyRequests => "Rate limit exceeded. Please wait before retrying.".to_string(),
+            Self::TooManyRequests => {
+                "Rate limit exceeded. Please wait before retrying.".to_string()
+            }
             Self::Database(_) | Self::Internal(_) => "An internal error occurred.".to_string(),
         }
     }

@@ -53,7 +53,12 @@ impl MediaSignalHub {
     }
 
     /// Stores the latest transient preview frame strictly in memory (never written to disk or SQLite).
-    pub fn set_ephemeral_frame(&self, session_id: &str, bytes: Vec<u8>, content_type: String) -> u64 {
+    pub fn set_ephemeral_frame(
+        &self,
+        session_id: &str,
+        bytes: Vec<u8>,
+        content_type: String,
+    ) -> u64 {
         let mut map = self
             .ephemeral_frames
             .lock()

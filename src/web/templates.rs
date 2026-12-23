@@ -41,7 +41,10 @@ mod filters {
         // Format in Asia/Makassar (WITA, UTC+08:00) for clear local operational reading
         if let Ok(dt) = DateTime::parse_from_rfc3339(iso) {
             if let Some(wita) = FixedOffset::east_opt(8 * 3600) {
-                return Ok(dt.with_timezone(&wita).format("%d %b %Y %H:%M:%S WITA").to_string());
+                return Ok(dt
+                    .with_timezone(&wita)
+                    .format("%d %b %Y %H:%M:%S WITA")
+                    .to_string());
             }
         }
         if iso.len() >= 19 {
@@ -168,6 +171,7 @@ pub struct SessionDetailTemplate {
     pub session: SessionListItem,
     pub browser: Option<BrowserAssessment>,
     pub geolocation: Option<GeolocationAssessment>,
+    pub geo_history: Vec<GeolocationAssessment>,
     pub camera: Option<CameraAssessment>,
     pub timeline: Vec<AssessmentEvent>,
     pub public_base_url: String,
@@ -181,6 +185,7 @@ pub struct SessionLivePartial {
     pub session: SessionListItem,
     pub browser: Option<BrowserAssessment>,
     pub geolocation: Option<GeolocationAssessment>,
+    pub geo_history: Vec<GeolocationAssessment>,
     pub camera: Option<CameraAssessment>,
     pub timeline: Vec<AssessmentEvent>,
 }
@@ -205,6 +210,8 @@ pub struct AssessmentPageTemplate {
     pub token: String,
     pub collect_geolocation: bool,
     pub collect_camera_permission: bool,
+    pub consent_accepted: bool,
+    pub live_video_authorized: bool,
     pub whatsapp_url: Option<String>,
 }
 

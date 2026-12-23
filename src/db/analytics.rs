@@ -17,31 +17,35 @@ pub async fn dashboard_overview(
         .fetch_one(pool)
         .await?;
 
-    let (connected_sessions, active_sessions, completed_sessions, camera_streams_active): (i64, i64, i64, i64) =
-        if let Some(cid) = campaign_id {
-            sqlx::query_as(
+    let (connected_sessions, active_sessions, completed_sessions, camera_streams_active): (
+        i64,
+        i64,
+        i64,
+        i64,
+    ) = if let Some(cid) = campaign_id {
+        sqlx::query_as(
                 "SELECT \
-                    COALESCE(SUM(CASE WHEN connection_status = 'connected' THEN 1 ELSE 0 END), 0), \
+                    COALESCE(SUM(CASE WHEN connection_status IN ('active', 'background') THEN 1 ELSE 0 END), 0), \
                     COALESCE(SUM(CASE WHEN status IN ('pending', 'in_progress') THEN 1 ELSE 0 END), 0), \
                     COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0), \
-                    COALESCE(SUM(CASE WHEN camera_stream_status = 'active' THEN 1 ELSE 0 END), 0) \
+                    COALESCE(SUM(CASE WHEN camera_stream_status = 'live' THEN 1 ELSE 0 END), 0) \
                  FROM assessment_sessions WHERE campaign_id = ?",
             )
             .bind(cid)
             .fetch_one(pool)
             .await?
-        } else {
-            sqlx::query_as(
+    } else {
+        sqlx::query_as(
                 "SELECT \
-                    COALESCE(SUM(CASE WHEN connection_status = 'connected' THEN 1 ELSE 0 END), 0), \
+                    COALESCE(SUM(CASE WHEN connection_status IN ('active', 'background') THEN 1 ELSE 0 END), 0), \
                     COALESCE(SUM(CASE WHEN status IN ('pending', 'in_progress') THEN 1 ELSE 0 END), 0), \
                     COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0), \
-                    COALESCE(SUM(CASE WHEN camera_stream_status = 'active' THEN 1 ELSE 0 END), 0) \
+                    COALESCE(SUM(CASE WHEN camera_stream_status = 'live' THEN 1 ELSE 0 END), 0) \
                  FROM assessment_sessions",
             )
             .fetch_one(pool)
             .await?
-        };
+    };
 
     let (total_assessments,): (i64,) = if let Some(cid) = campaign_id {
         sqlx::query_as("SELECT COUNT(*) FROM browser_assessments WHERE campaign_id = ?")
@@ -110,8 +114,7 @@ pub async fn dashboard_overview(
         count_grouped(pool, "browser_assessments", "device_category", campaign_id).await?;
     let geo_outcomes =
         count_grouped(pool, "geolocation_assessments", "outcome", campaign_id).await?;
-    let camera_outcomes =
-        count_grouped(pool, "camera_assessments", "outcome", campaign_id).await?;
+    let camera_outcomes = count_grouped(pool, "camera_assessments", "outcome", campaign_id).await?;
 
     Ok(DashboardOverview {
         total_campaigns,
@@ -181,7 +184,9 @@ async fn count_grouped(
             .fetch_all(pool)
             .await?
     } else {
-        sqlx::query_as::<_, CountBucket>(query).fetch_all(pool).await?
+        sqlx::query_as::<_, CountBucket>(query)
+            .fetch_all(pool)
+            .await?
     };
 
     Ok(rows)
@@ -207,6 +212,8 @@ struct GpsGeoRow {
     campaign_id: String,
     campaign_name: String,
     participant_name: Option<String>,
+    connection_status: String,
+    session_status: String,
     gps_latitude: f64,
     gps_longitude: f64,
     gps_accuracy_m: Option<f64>,
@@ -217,6 +224,7 @@ pub async fn geo_map_points(
     pool: &SqlitePool,
     campaign_id: Option<&str>,
     session_id: Option<&str>,
+    include_history: bool,
 ) -> AppResult<Vec<GeoMapPoint>> {
     let ip_rows = sqlx::query_as::<_, IpGeoRow>(
         "SELECT b.session_id, b.campaign_id, c.name AS campaign_name, \
@@ -243,6 +251,7 @@ pub async fn geo_map_points(
     let gps_rows = sqlx::query_as::<_, GpsGeoRow>(
         "SELECT g.session_id, g.campaign_id, c.name AS campaign_name, \
                 p.display_name AS participant_name, \
+                s.connection_status, s.status AS session_status, \
                 g.gps_latitude, g.gps_longitude, g.gps_accuracy_m, g.recorded_at \
          FROM geolocation_assessments g \
          INNER JOIN campaigns c ON c.id = g.campaign_id \
@@ -262,7 +271,29 @@ pub async fn geo_map_points(
     .fetch_all(pool)
     .await?;
 
-    let mut points = Vec::with_capacity(ip_rows.len() + gps_rows.len());
+    let history_rows = if include_history && session_id.is_some() {
+        sqlx::query_as::<_, GpsGeoRow>(
+            "SELECT g.session_id, g.campaign_id, c.name AS campaign_name, \
+                    p.display_name AS participant_name, \
+                    s.connection_status, s.status AS session_status, \
+                    g.gps_latitude, g.gps_longitude, g.gps_accuracy_m, g.recorded_at \
+             FROM geolocation_assessments g \
+             INNER JOIN campaigns c ON c.id = g.campaign_id \
+             INNER JOIN assessment_sessions s ON s.id = g.session_id \
+             LEFT JOIN participants p ON p.id = s.participant_id \
+             WHERE g.session_id = ? \
+               AND g.outcome = 'granted' \
+               AND g.gps_latitude IS NOT NULL AND g.gps_longitude IS NOT NULL \
+             ORDER BY g.recorded_at ASC LIMIT 200",
+        )
+        .bind(session_id)
+        .fetch_all(pool)
+        .await?
+    } else {
+        Vec::new()
+    };
+
+    let mut points = Vec::with_capacity(ip_rows.len() + gps_rows.len() + history_rows.len());
 
     for r in ip_rows {
         let city = r.ip_city.unwrap_or_else(|| "Unknown city".to_string());
@@ -281,7 +312,7 @@ pub async fn geo_map_points(
         });
     }
 
-    for r in gps_rows {
+    for r in history_rows {
         let acc_text = r
             .gps_accuracy_m
             .map(|a| format!(" (±{:.0}m)", a))
@@ -291,11 +322,47 @@ pub async fn geo_map_points(
             campaign_id: r.campaign_id,
             campaign_name: r.campaign_name,
             participant_name: r.participant_name,
+            source: "browser_gps_history".to_string(),
+            latitude: r.gps_latitude,
+            longitude: r.gps_longitude,
+            accuracy_m: r.gps_accuracy_m,
+            label: format!("Location history point{acc_text}"),
+            recorded_at: r.recorded_at,
+        });
+    }
+
+    let now_utc = chrono::Utc::now();
+    for r in gps_rows {
+        let acc_text = r
+            .gps_accuracy_m
+            .map(|a| format!(" (±{:.0}m)", a))
+            .unwrap_or_default();
+        let is_live = r.connection_status == "active"
+            && !matches!(
+                r.session_status.as_str(),
+                "completed" | "expired" | "revoked"
+            )
+            && chrono::DateTime::parse_from_rfc3339(&r.recorded_at)
+                .map(|dt| {
+                    now_utc.signed_duration_since(dt.with_timezone(&chrono::Utc))
+                        <= chrono::Duration::seconds(60)
+                })
+                .unwrap_or(false);
+        let prefix = if is_live {
+            "LIVE Browser GPS"
+        } else {
+            "Last Known Browser GPS"
+        };
+        points.push(GeoMapPoint {
+            session_id: r.session_id,
+            campaign_id: r.campaign_id,
+            campaign_name: r.campaign_name,
+            participant_name: r.participant_name,
             source: "browser_gps".to_string(),
             latitude: r.gps_latitude,
             longitude: r.gps_longitude,
             accuracy_m: r.gps_accuracy_m,
-            label: format!("Browser GPS (authorized){acc_text}"),
+            label: format!("{prefix}{acc_text}"),
             recorded_at: r.recorded_at,
         });
     }
@@ -346,7 +413,9 @@ pub async fn export_records(
             .await?
     } else {
         let q = format!("{base_select} ORDER BY s.created_at DESC");
-        sqlx::query_as::<_, ExportRecord>(&q).fetch_all(pool).await?
+        sqlx::query_as::<_, ExportRecord>(&q)
+            .fetch_all(pool)
+            .await?
     };
 
     Ok(rows)
@@ -375,22 +444,20 @@ pub async fn purge_assessments_before(
         .execute(pool)
         .await?
         .rows_affected();
-        total += sqlx::query(
-            "DELETE FROM camera_assessments WHERE campaign_id = ? AND recorded_at < ?",
-        )
-        .bind(cid)
-        .bind(cutoff_iso)
-        .execute(pool)
-        .await?
-        .rows_affected();
-        total += sqlx::query(
-            "DELETE FROM assessment_events WHERE campaign_id = ? AND created_at < ?",
-        )
-        .bind(cid)
-        .bind(cutoff_iso)
-        .execute(pool)
-        .await?
-        .rows_affected();
+        total +=
+            sqlx::query("DELETE FROM camera_assessments WHERE campaign_id = ? AND recorded_at < ?")
+                .bind(cid)
+                .bind(cutoff_iso)
+                .execute(pool)
+                .await?
+                .rows_affected();
+        total +=
+            sqlx::query("DELETE FROM assessment_events WHERE campaign_id = ? AND created_at < ?")
+                .bind(cid)
+                .bind(cutoff_iso)
+                .execute(pool)
+                .await?
+                .rows_affected();
     } else {
         total += sqlx::query("DELETE FROM browser_assessments WHERE recorded_at < ?")
             .bind(cutoff_iso)

@@ -110,15 +110,13 @@ pub async fn update_user_status(
     role: UserRole,
     now: &str,
 ) -> AppResult<u64> {
-    let res = sqlx::query(
-        "UPDATE users SET is_active = ?, role = ?, updated_at = ? WHERE id = ?",
-    )
-    .bind(if is_active { 1 } else { 0 })
-    .bind(role.as_str())
-    .bind(now)
-    .bind(user_id)
-    .execute(pool)
-    .await?;
+    let res = sqlx::query("UPDATE users SET is_active = ?, role = ?, updated_at = ? WHERE id = ?")
+        .bind(if is_active { 1 } else { 0 })
+        .bind(role.as_str())
+        .bind(now)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
     Ok(res.rows_affected())
 }
 
@@ -129,15 +127,14 @@ pub async fn update_user_profile(
     display_name: &str,
     now: &str,
 ) -> AppResult<u64> {
-    let res = sqlx::query(
-        "UPDATE users SET email = ?, display_name = ?, updated_at = ? WHERE id = ?",
-    )
-    .bind(email.trim().to_ascii_lowercase())
-    .bind(display_name.trim())
-    .bind(now)
-    .bind(user_id)
-    .execute(pool)
-    .await?;
+    let res =
+        sqlx::query("UPDATE users SET email = ?, display_name = ?, updated_at = ? WHERE id = ?")
+            .bind(email.trim().to_ascii_lowercase())
+            .bind(display_name.trim())
+            .bind(now)
+            .bind(user_id)
+            .execute(pool)
+            .await?;
     Ok(res.rows_affected())
 }
 
@@ -147,14 +144,12 @@ pub async fn update_user_password(
     password_hash: &str,
     now: &str,
 ) -> AppResult<u64> {
-    let res = sqlx::query(
-        "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
-    )
-    .bind(password_hash)
-    .bind(now)
-    .bind(user_id)
-    .execute(pool)
-    .await?;
+    let res = sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+        .bind(password_hash)
+        .bind(now)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
     Ok(res.rows_affected())
 }
 
@@ -255,22 +250,19 @@ pub async fn revoke_auth_session(pool: &SqlitePool, session_id: &str, now: &str)
 }
 
 pub async fn revoke_user_sessions(pool: &SqlitePool, user_id: &str, now: &str) -> AppResult<()> {
-    sqlx::query(
-        "UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
-    )
-    .bind(now)
-    .bind(user_id)
-    .execute(pool)
-    .await?;
+    sqlx::query("UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
+        .bind(now)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
 pub async fn purge_expired_auth_sessions(pool: &SqlitePool, now: &str) -> AppResult<u64> {
-    let res = sqlx::query(
-        "DELETE FROM auth_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL",
-    )
-    .bind(now)
-    .execute(pool)
-    .await?;
+    let res =
+        sqlx::query("DELETE FROM auth_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL")
+            .bind(now)
+            .execute(pool)
+            .await?;
     Ok(res.rows_affected())
 }
