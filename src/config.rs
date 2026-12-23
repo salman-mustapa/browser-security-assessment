@@ -69,7 +69,7 @@ impl AppConfig {
             .unwrap_or(3600)
             .max(60);
 
-        let stale_after_secs = env_i64("SESSION_STALE_AFTER_SECS", 25).clamp(10, 300);
+        let stale_after_secs = env_i64("SESSION_STALE_AFTER_SECS", 45).clamp(10, 300);
         let legacy_hb = env::var("SESSION_HEARTBEAT_TIMEOUT_SECS")
             .ok()
             .and_then(|v| v.parse::<i64>().ok());
@@ -77,7 +77,7 @@ impl AppConfig {
             .ok()
             .and_then(|v| v.parse::<i64>().ok())
             .or(legacy_hb)
-            .unwrap_or(90)
+            .unwrap_or(180)
             .clamp(stale_after_secs + 5, 900);
 
         let map_tile_url = env_or(

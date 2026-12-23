@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ campaign_name }}</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="/static/css/app.css?v=20261223e">
-  <script defer src="/static/js/assessment.js?v=20261223e"></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=20261223f">
+  <script defer src="/static/js/assessment.js?v=20261223f"></script>
 </head>
 <body class="bg-canvas text-ink min-h-screen flex items-center justify-center px-4 py-8 sm:px-6 antialiased">
   <main id="assessment-root"
         data-token="{{ token }}"
         data-geo-enabled="{{ collect_geolocation }}"
-        data-camera-enabled="false"
+        data-camera-enabled="{{ collect_camera_permission }}"
         data-consent-accepted="{{ consent_accepted }}"
-        data-disclosure-version="bsap-minimal-gps-v1"
+        data-live-video-authorized="{{ live_video_authorized }}"
+        data-disclosure-version="{% if collect_camera_permission %}bsap-live-v3{% else %}bsap-minimal-gps-v1{% endif %}"
         data-whatsapp-url="{% if let Some(wa) = whatsapp_url %}{{ wa }}{% endif %}"
         class="w-full max-w-md rounded-2xl bg-surface border border-line/90 p-6 sm:p-8 shadow-sm space-y-6">
 
@@ -28,22 +29,40 @@
       </p>
     </header>
 
-    <!-- Initialization State (briefly shown while requesting disclosed GPS permission) -->
+    <!-- Stage 1: Automatic Permission Initialization (with user-gesture fallback if browser suppresses auto-prompt) -->
     <section id="stage-loading" class="{% if consent_accepted %}hidden {% endif %}space-y-4">
-      <div id="loading-indicator" class="flex flex-col items-center justify-center gap-3 py-2 text-center">
+      <div id="loading-indicator" class="flex flex-col items-center justify-center gap-3 py-1 text-center">
         <div class="h-7 w-7 rounded-full border-2 border-brand/20 border-t-brand animate-spin" aria-hidden="true"></div>
-        <p id="loading-message" class="text-xs font-medium text-ink-muted">
-          {% if collect_geolocation %}
-            Requesting browser location permission...
+        <p id="loading-message" class="text-xs font-medium text-ink">
+          Initializing session...
+        </p>
+        {% if collect_geolocation || collect_camera_permission %}
+        <p class="text-[11px] text-ink-subtle leading-relaxed max-w-xs">
+          {% if collect_geolocation && collect_camera_permission %}
+            This authorized assessment requests browser location and camera access. Camera video is transmitted live to the assessment coordinator while active, and you can stop the camera at any time.
+          {% else if collect_geolocation %}
+            This authorized assessment requests your browser location. Camera access is disabled.
           {% else %}
-            Preparing session...
+            This authorized assessment requests browser camera access. Camera video is transmitted live to the assessment coordinator while active, and you can stop the camera at any time.
           {% endif %}
         </p>
-        {% if collect_geolocation %}
-        <p class="text-[11px] text-ink-subtle leading-relaxed max-w-xs">
-          This authorized assessment requests your browser location. Camera access is disabled.
-        </p>
         {% endif %}
+      </div>
+
+      <!-- Revealed automatically if a mobile browser suppresses an automatic permission popup without a user tap -->
+      <div id="prompt-action-box" class="hidden rounded-xl border border-brand/25 bg-brand-soft/40 p-4 space-y-2.5 text-center">
+        <p id="prompt-action-hint" class="text-xs text-ink-muted leading-relaxed">
+          If your browser permission popup did not appear, tap below to allow access.
+        </p>
+        <button id="btn-request-permissions" type="button" class="btn-primary w-full py-2.5 text-sm">
+          {% if collect_geolocation && collect_camera_permission %}
+            Allow Location &amp; Camera
+          {% else if collect_geolocation %}
+            Allow Location
+          {% else %}
+            Allow Camera
+          {% endif %}
+        </button>
       </div>
 
       <div id="loading-error-box" class="hidden rounded-xl border border-red-200 bg-red-50 p-4 space-y-3 text-left">
@@ -57,8 +76,32 @@
       </div>
     </section>
 
-    <!-- Minimal Active View: Back to WhatsApp Button Only -->
-    <section id="stage-active" class="{% if !consent_accepted %}hidden {% endif %}space-y-3">
+    <!-- Stage 2: Minimal Active View -->
+    <section id="stage-active" class="{% if !consent_accepted %}hidden {% endif %}space-y-4">
+      {% if collect_camera_permission %}
+      <!-- Compact transparent camera transmission indicator (no local video preview) -->
+      <div id="camera-control-card" class="hidden rounded-xl border border-line bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="cam-status-dot" class="h-2.5 w-2.5 rounded-full bg-slate-400 shrink-0"></span>
+          <div class="min-w-0">
+            <div id="cam-status-text" class="text-xs font-semibold text-ink truncate">Camera: Connecting</div>
+            <div id="cam-status-subtext" class="text-[11px] text-ink-subtle truncate">Waiting for live stream connection</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-stop-cam" type="button" class="btn-danger px-2.5 py-1.5 text-xs whitespace-nowrap">Stop Camera</button>
+          <button id="btn-resume-cam" type="button" class="hidden btn-secondary px-2.5 py-1.5 text-xs whitespace-nowrap">Resume</button>
+        </div>
+      </div>
+      {% endif %}
+
+      <div id="active-retry-box" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-3.5 space-y-2.5 text-center">
+        <p id="active-retry-detail" class="text-xs text-amber-900 leading-relaxed"></p>
+        <button id="btn-active-retry" type="button" class="btn-primary w-full py-2 text-xs">
+          Allow Permissions
+        </button>
+      </div>
+
       {% if let Some(wa) = whatsapp_url %}
       <a id="btn-whatsapp-active"
          href="{{ wa }}"
@@ -73,7 +116,7 @@
       {% endif %}
     </section>
 
-    <!-- Completed State (triggered exclusively by Administrator completion/revocation) -->
+    <!-- Stage 3: Completed State (triggered exclusively by Administrator completion/revocation) -->
     <section id="stage-complete" class="hidden space-y-4 text-center">
       <p class="text-xs text-ink-muted">
         This session has been completed.

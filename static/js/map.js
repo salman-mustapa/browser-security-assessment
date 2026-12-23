@@ -242,7 +242,7 @@
             .addTo(gpsLayer);
 
           if (isSingleSession) {
-            marker.bindTooltip(pt.label, { direction: "top", offset: [0, -8] });
+            marker.bindTooltip(escapeHtml(pt.label), { direction: "top", offset: [0, -8] });
           }
 
           if (typeof pt.accuracy_m === "number" && pt.accuracy_m > 0 && pt.accuracy_m < 50000) {

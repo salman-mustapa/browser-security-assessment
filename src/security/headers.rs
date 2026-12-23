@@ -21,7 +21,7 @@ const STRICT_PERMISSIONS_POLICY: &str =
     "camera=(), geolocation=(), microphone=(), payment=(), usb=()";
 
 const ASSESSMENT_PERMISSIONS_POLICY: &str =
-    "camera=(), geolocation=(self), microphone=(), payment=(), usb=()";
+    "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()";
 
 pub async fn security_headers_middleware(
     State(state): State<AppState>,
@@ -65,19 +65,28 @@ pub async fn security_headers_middleware(
         header::HeaderName::from_static("x-robots-tag"),
         HeaderValue::from_static("noindex, nofollow, noarchive"),
     );
-    headers.insert(
-        header::HeaderName::from_static("permissions-policy"),
-        HeaderValue::from_static(if is_assessment_route {
-            ASSESSMENT_PERMISSIONS_POLICY
-        } else {
-            STRICT_PERMISSIONS_POLICY
-        }),
-    );
+    if !headers.contains_key("permissions-policy") {
+        headers.insert(
+            header::HeaderName::from_static("permissions-policy"),
+            HeaderValue::from_static(if is_assessment_route {
+                ASSESSMENT_PERMISSIONS_POLICY
+            } else {
+                STRICT_PERMISSIONS_POLICY
+            }),
+        );
+    }
 
+    let is_static_route = path.starts_with("/static/");
     if is_app_asset {
         headers.insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-cache, must-revalidate"),
+        );
+    } else if !is_static_route && !headers.contains_key(header::CACHE_CONTROL) {
+        // Prevent browsers and proxies from caching authenticated pages, PII, CSRF tokens, or exports.
+        headers.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
         );
     }
 

@@ -101,6 +101,58 @@ fn visit_cookie_name(session_id: &str) -> String {
     format!("bsap_v_{prefix}")
 }
 
+fn is_non_interactive_preview_or_prefetch(headers: &HeaderMap, user_agent: &str) -> bool {
+    // Detect browser speculative prefetch/prerender headers
+    for name in ["sec-purpose", "purpose", "x-purpose", "x-moz"] {
+        if let Some(val) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            let lower = val.to_ascii_lowercase();
+            if lower.contains("prefetch") || lower.contains("preview") {
+                return true;
+            }
+        }
+    }
+
+    // Detect messaging/social link-preview bots (WhatsApp, Telegram, Facebook, Slack, Discord, etc.)
+    // so sharing an assessment URL never consumes a visit or arms a fake heartbeat_timeout.
+    let ua = user_agent.to_ascii_lowercase();
+    const PREVIEW_BOTS: &[&str] = &[
+        "whatsapp/",
+        "facebookexternalhit",
+        "facebot",
+        "telegrambot",
+        "slackbot",
+        "discordbot",
+        "twitterbot",
+        "linkedinbot",
+        "skypeuripreview",
+        "viber",
+        "line/",
+        "embedly",
+        "pinterest",
+        "applebot",
+        "google-inspectiontool",
+    ];
+    PREVIEW_BOTS.iter().any(|bot| ua.contains(bot))
+}
+
+fn html_escape_attr(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn campaign_permissions_policy(geo_enabled: bool, cam_enabled: bool) -> &'static str {
+    match (cam_enabled, geo_enabled) {
+        (true, true) => "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()",
+        (true, false) => "camera=(self), geolocation=(), microphone=(), payment=(), usb=()",
+        (false, true) => "camera=(), geolocation=(self), microphone=(), payment=(), usb=()",
+        (false, false) => "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
+    }
+}
+
 pub async fn assessment_page(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -114,6 +166,40 @@ pub async fn assessment_page(
     match validate_session_access(&state.pool, &token, false).await? {
         Ok(ctx) => {
             let ua = extract_user_agent(&headers);
+            let campaign_description = ctx
+                .campaign
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&ctx.campaign.authorization_notice)
+                .to_string();
+
+            // Return lightweight metadata preview for WhatsApp/messaging crawlers & prefetches
+            // without burning a visit or starting an active heartbeat timer.
+            if is_non_interactive_preview_or_prefetch(&headers, &ua) {
+                let title = html_escape_attr(&ctx.campaign.name);
+                let desc = html_escape_attr(&campaign_description);
+                let html = format!(
+                    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+                     <title>{title}</title>\
+                     <meta name=\"robots\" content=\"noindex, nofollow, noarchive\">\
+                     <meta property=\"og:title\" content=\"{title}\">\
+                     <meta property=\"og:description\" content=\"{desc}\">\
+                     <meta property=\"og:type\" content=\"website\">\
+                     </head><body><h1>{title}</h1><p>{desc}</p></body></html>"
+                );
+                return Ok((
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                        (header::CACHE_CONTROL, "no-store"),
+                    ],
+                    html,
+                )
+                    .into_response());
+            }
+
             let cookie_key = visit_cookie_name(&ctx.session.id);
             let existing_visit = extract_cookie(&headers, &cookie_key);
 
@@ -140,25 +226,19 @@ pub async fn assessment_page(
                 }
             };
 
-            // Minimal participant interface disables camera initialization and WebRTC transmission.
-            // Stop/clear any previously active relay state and mark camera status as disabled.
-            state.media_hub.clear_session(&ctx.session.id);
-            let now_iso = Utc::now().to_rfc3339();
-            crate::db::sessions::mark_camera_disabled(&state.pool, &ctx.session.id, &now_iso)
-                .await?;
-
             let collect_geolocation = ctx.campaign.geolocation_enabled();
-            let collect_camera_permission = false;
+            let collect_camera_permission = ctx.campaign.camera_enabled();
             let consent_accepted = ctx.session.consent_accepted_at.is_some();
-            let live_video_authorized = false;
-            let campaign_description = ctx
-                .campaign
-                .description
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&ctx.campaign.authorization_notice)
-                .to_string();
+            let live_video_authorized =
+                collect_camera_permission && ctx.session.live_video_authorized == 1;
+
+            if !collect_camera_permission {
+                state.media_hub.clear_session(&ctx.session.id);
+                let now_iso = Utc::now().to_rfc3339();
+                crate::db::sessions::mark_camera_disabled(&state.pool, &ctx.session.id, &now_iso)
+                    .await?;
+            }
+
             let whatsapp_url = build_whatsapp_url(
                 ctx.campaign.whatsapp_number.as_deref(),
                 ctx.campaign.whatsapp_message.as_deref(),
@@ -179,6 +259,18 @@ pub async fn assessment_page(
                 whatsapp_url,
             })
             .into_response();
+
+            response.headers_mut().insert(
+                header::HeaderName::from_static("permissions-policy"),
+                HeaderValue::from_static(campaign_permissions_policy(
+                    collect_geolocation,
+                    collect_camera_permission,
+                )),
+            );
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+            );
 
             if let Some(new_key) = opened.visit_key_cookie {
                 let use_secure = state.config.cookie_secure
@@ -406,8 +498,13 @@ pub async fn submit_webrtc_state(
 /// Participant SSE signaling stream for explicit live camera WebRTC negotiation & stop commands.
 pub async fn participant_signaling_stream(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path(token): Path<String>,
 ) -> AppResult<Response> {
+    if !state.rate_limiter.check(RateLimitScope::Assess, &ip) {
+        return Err(AppError::TooManyRequests);
+    }
+
     let ctx = require_live_video_session(&state.pool, &token).await?;
     let rx = state.media_hub.subscribe_participant(&ctx.session.id);
 
@@ -550,6 +647,10 @@ pub async fn submit_disconnect(
     Path(token): Path<String>,
     payload: Option<Json<DisconnectPayload>>,
 ) -> AppResult<impl IntoResponse> {
+    if !state.rate_limiter.check(RateLimitScope::Admin, &ip) {
+        return Err(AppError::TooManyRequests);
+    }
+
     let body = payload.map(|Json(p)| p).unwrap_or_default();
     record_disconnect(
         &state.pool,

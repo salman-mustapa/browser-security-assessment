@@ -255,7 +255,7 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
         .unwrap()
         .to_str()
         .unwrap();
-    assert!(perm_header.contains("camera=()"));
+    assert!(perm_header.contains("camera=(self)"));
     assert!(perm_header.contains("geolocation=(self)"));
     assert_eq!(
         page_res.headers().get(header::REFERRER_POLICY).unwrap(),
@@ -1384,8 +1384,9 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
     let page_html = body_to_string(open_res).await;
     assert!(page_html.contains("Lifecycle Advanced Test"));
     assert!(page_html.contains("Authorized lifecycle test notice"));
-    assert!(page_html.contains("data-camera-enabled=\"false\""));
+    assert!(page_html.contains("data-camera-enabled=\"true\""));
     assert!(page_html.contains("Back to WhatsApp"));
+    assert!(page_html.contains("btn-request-permissions"));
     assert!(page_html.contains("data-whatsapp-url=\"https://wa.me/6281999888777\""));
     assert!(page_html.contains("btn-whatsapp-active"));
     assert!(page_html.contains("target=\"_blank\""));
@@ -1396,52 +1397,25 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
     assert!(!page_html.contains("btn-finish"));
     assert!(!page_html.contains("Complete Assessment"));
     assert!(!page_html.contains("camera-preview"));
-    assert!(!page_html.contains("camera-control-card"));
-    assert!(!page_html.contains("btn-stop-cam"));
     assert!(!page_html.contains("<video"));
+    assert!(page_html.contains("camera-control-card"));
+    assert!(page_html.contains("btn-stop-cam"));
     assert!(!page_html.contains("pill-status"));
     assert!(!page_html.contains("pill-geo"));
     assert!(!page_html.contains("pill-cam"));
 
-    // Verify camera & WebRTC status are marked disabled on minimal participant interface open
-    let (cam_disabled_state, rtc_disabled_state): (String, String) = sqlx::query_as(
-        "SELECT camera_stream_status, webrtc_status FROM assessment_sessions WHERE id = ?",
-    )
-    .bind(&session_id)
-    .fetch_one(&app.state.pool)
-    .await
-    .unwrap();
-    assert_eq!(cam_disabled_state, "disabled");
-    assert_eq!(rtc_disabled_state, "disabled");
-
-    // Verify admin detail page clearly reports camera monitoring as DISABLED
-    let admin_disabled_view = app
+    // Pre-consent heartbeat must succeed immediately to prevent false heartbeat_timeout during permission prompts
+    let pre_hb = app
         .send(
             Request::builder()
-                .uri(format!("/sessions/{session_id}"))
-                .header(header::COOKIE, &cookie)
-                .body(Body::empty())
+                .method(Method::POST)
+                .uri(format!("/api/assess/{token}/heartbeat"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "visibility": "visible" }).to_string()))
                 .unwrap(),
         )
         .await;
-    assert_eq!(admin_disabled_view.status(), StatusCode::OK);
-    let admin_disabled_html = body_to_string(admin_disabled_view).await;
-    assert!(admin_disabled_html.contains("DISABLED"));
-    assert!(admin_disabled_html.contains("data-camera-disabled=\"true\""));
-
-    // Verify participant JS asset contains zero camera/WebRTC initialization calls
-    let js_res = app
-        .send(
-            Request::builder()
-                .uri("/static/js/assessment.js")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await;
-    assert_eq!(js_res.status(), StatusCode::OK);
-    let js_body = body_to_string(js_res).await;
-    assert!(!js_body.contains("getUserMedia"));
-    assert!(!js_body.contains("RTCPeerConnection"));
+    assert_eq!(pre_hb.status(), StatusCode::OK);
 
     // Accept consent with live video
     let consent = app
@@ -1685,9 +1659,8 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
     assert_eq!(state_res.status(), StatusCode::OK);
     let state_json: Value = serde_json::from_str(&body_to_string(state_res).await).unwrap();
     assert_eq!(state_json["consent_accepted"], true);
-    assert_eq!(state_json["live_video_authorized"], false);
-    assert_eq!(state_json["camera_stream_status"], "disabled");
-    assert_eq!(state_json["webrtc_status"], "disabled");
+    assert_eq!(state_json["live_video_authorized"], true);
+    assert_eq!(state_json["webrtc_status"], "reconnecting");
     assert!(state_json["last_latitude"].as_f64().is_some());
 
     // 8. Two-stage stale (25s) -> disconnected (90s) sweep
@@ -1809,4 +1782,162 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
             .unwrap();
     assert_eq!(final_status, "completed");
     assert_eq!(final_conn, "disconnected");
+}
+
+#[tokio::test]
+async fn preview_bots_prefetch_and_camera_disabled_campaign_work_cleanly() {
+    let app = TestApp::spawn().await;
+    let (cookie, csrf) = app.login("admin@bsap.local", "AdminPassword123!").await;
+
+    // Create active campaign with geolocation ONLY (camera disabled)
+    let c_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/campaigns")
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&name=GPS+Only+Minimal&description=Location+check+only&authorization_notice=Authorized+GPS+check&collect_geolocation=1&whatsapp_number=6281999000111&activate_immediately=1",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(c_res.status(), StatusCode::SEE_OTHER);
+    let camp_id = c_res
+        .headers()
+        .get(header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .trim_start_matches("/campaigns/")
+        .to_string();
+
+    app.send(
+        Request::builder()
+            .method(Method::POST)
+            .uri(format!("/campaigns/{camp_id}/sessions"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "_csrf={}&max_visits=1",
+                url_encode(&csrf)
+            )))
+            .unwrap(),
+    )
+    .await;
+
+    let (session_id, token): (String, String) = sqlx::query_as(
+        "SELECT id, access_token FROM assessment_sessions WHERE campaign_id = ? LIMIT 1",
+    )
+    .bind(&camp_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+
+    // 1. WhatsApp link-preview bot must receive 200 OG preview WITHOUT burning visit_count or arming heartbeat_timeout
+    let wa_bot = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .header(header::USER_AGENT, "WhatsApp/2.23.20.0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(wa_bot.status(), StatusCode::OK);
+    let bot_html = body_to_string(wa_bot).await;
+    assert!(bot_html.contains("og:title"));
+    assert!(bot_html.contains("GPS Only Minimal"));
+
+    // 2. Browser speculative prefetch must also NOT burn visit_count or activate session
+    let prefetch = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .header("sec-purpose", "prefetch;prerender")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(prefetch.status(), StatusCode::OK);
+
+    let (visits_after_bots, conn_after_bots): (i64, String) = sqlx::query_as(
+        "SELECT visit_count, connection_status FROM assessment_sessions WHERE id = ?",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        visits_after_bots, 0,
+        "Preview bots & prefetches must not burn visits"
+    );
+    assert_eq!(
+        conn_after_bots, "idle",
+        "Preview bots must not arm heartbeat timeout"
+    );
+
+    // 3. Real participant browser visit succeeds (visit 1/1), gets camera=() policy, minimal UI, and DISABLED camera state
+    let real_open = app
+        .send(
+            Request::builder()
+                .uri(format!("/a/{token}"))
+                .header(
+                    header::USER_AGENT,
+                    "Mozilla/5.0 (Linux; Android 10; K) Chrome/135.0.0.0 Mobile Safari/537.36",
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(real_open.status(), StatusCode::OK);
+    let perm = real_open
+        .headers()
+        .get("permissions-policy")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(perm.contains("camera=()"));
+    assert!(perm.contains("geolocation=(self)"));
+
+    let html = body_to_string(real_open).await;
+    assert!(html.contains("GPS Only Minimal"));
+    assert!(html.contains("Location check only"));
+    assert!(html.contains("data-camera-enabled=\"false\""));
+    assert!(html.contains("Back to WhatsApp"));
+    assert!(!html.contains("camera-control-card"));
+    assert!(!html.contains("btn-stop-cam"));
+    assert!(!html.contains("<video"));
+
+    let (cam_st, rtc_st): (String, String) = sqlx::query_as(
+        "SELECT camera_stream_status, webrtc_status FROM assessment_sessions WHERE id = ?",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(cam_st, "disabled");
+    assert_eq!(rtc_st, "disabled");
+
+    // Admin view clearly shows DISABLED
+    let admin_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/sessions/{session_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(admin_res.status(), StatusCode::OK);
+    assert_eq!(
+        admin_res.headers().get(header::CACHE_CONTROL).unwrap(),
+        "private, no-store"
+    );
+    let admin_html = body_to_string(admin_res).await;
+    assert!(admin_html.contains("DISABLED"));
+    assert!(admin_html.contains("data-camera-disabled=\"true\""));
 }

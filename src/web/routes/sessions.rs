@@ -173,7 +173,7 @@ pub async fn revoke_session(
 
     let target = form
         .redirect_to
-        .filter(|p| p.starts_with('/') && !p.starts_with("//"))
+        .filter(|p| p.starts_with('/') && !p.starts_with("//") && !p.contains('\\'))
         .unwrap_or_else(|| format!("/campaigns/{}", updated.campaign_id));
 
     Ok(Redirect::to(&target).into_response())
@@ -203,7 +203,7 @@ pub async fn complete_session(
 
     let target = form
         .redirect_to
-        .filter(|p| p.starts_with('/') && !p.starts_with("//"))
+        .filter(|p| p.starts_with('/') && !p.starts_with("//") && !p.contains('\\'))
         .unwrap_or_else(|| format!("/sessions/{}", updated.id));
 
     Ok(Redirect::to(&target).into_response())

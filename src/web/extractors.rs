@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
@@ -82,13 +82,14 @@ impl FromRequestParts<AppState> for ClientIp {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         if state.config.trust_proxy_headers {
-            // Prefer Cloudflare's authoritative client IP header when behind Cloudflare Tunnel
+            // Prefer Cloudflare's authoritative client IP header when behind Cloudflare Tunnel;
+            // strictly validate IPv4/IPv6 syntax to prevent header injection into logs/rate-limiter.
             if let Some(cf_ip) = parts
                 .headers
                 .get("cf-connecting-ip")
                 .and_then(|v| v.to_str().ok())
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<IpAddr>().ok())
             {
                 return Ok(ClientIp(cf_ip.to_string()));
             }
@@ -101,7 +102,7 @@ impl FromRequestParts<AppState> for ClientIp {
                     .split(',')
                     .next()
                     .map(str::trim)
-                    .filter(|s| !s.is_empty())
+                    .and_then(|s| s.parse::<IpAddr>().ok())
                 {
                     return Ok(ClientIp(first.to_string()));
                 }
@@ -111,7 +112,7 @@ impl FromRequestParts<AppState> for ClientIp {
                 .get("x-real-ip")
                 .and_then(|v| v.to_str().ok())
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<IpAddr>().ok())
             {
                 return Ok(ClientIp(xri.to_string()));
             }

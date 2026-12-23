@@ -304,6 +304,7 @@ pub async fn mark_background(
         "UPDATE assessment_sessions \
          SET connection_status = 'background', \
              background_since = COALESCE(background_since, ?), \
+             last_heartbeat_at = ?, \
              last_seen_at = ?, \
              last_activity_at = ?, \
              disconnect_reason = COALESCE(?, disconnect_reason) \
@@ -311,6 +312,7 @@ pub async fn mark_background(
            AND status NOT IN ('revoked', 'expired', 'completed') \
            AND connection_status IN ('idle', 'active', 'background', 'stale')",
     )
+    .bind(now)
     .bind(now)
     .bind(now)
     .bind(now)
