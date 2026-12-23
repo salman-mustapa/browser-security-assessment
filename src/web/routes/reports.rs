@@ -14,11 +14,19 @@ use crate::web::templates::{AnalyticsTemplate, HtmlTemplate};
 #[derive(Debug, Deserialize)]
 pub struct CampaignFilterQuery {
     pub campaign_id: Option<String>,
+    pub session_id: Option<String>,
 }
 
 impl CampaignFilterQuery {
     fn clean_campaign_id(&self) -> Option<&str> {
         self.campaign_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    fn clean_session_id(&self) -> Option<&str> {
+        self.session_id
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -59,7 +67,12 @@ pub async fn api_geo_points(
     AuthUser(_user): AuthUser,
     Query(query): Query<CampaignFilterQuery>,
 ) -> AppResult<impl IntoResponse> {
-    let points = db::analytics::geo_map_points(&state.pool, query.clean_campaign_id()).await?;
+    let points = db::analytics::geo_map_points(
+        &state.pool,
+        query.clean_campaign_id(),
+        query.clean_session_id(),
+    )
+    .await?;
     Ok(Json(points))
 }
 

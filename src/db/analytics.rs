@@ -216,75 +216,51 @@ struct GpsGeoRow {
 pub async fn geo_map_points(
     pool: &SqlitePool,
     campaign_id: Option<&str>,
+    session_id: Option<&str>,
 ) -> AppResult<Vec<GeoMapPoint>> {
-    let ip_rows = if let Some(cid) = campaign_id {
-        sqlx::query_as::<_, IpGeoRow>(
-            "SELECT b.session_id, b.campaign_id, c.name AS campaign_name, \
-                    p.display_name AS participant_name, \
-                    b.ip_latitude, b.ip_longitude, b.ip_city, b.ip_country_name, \
-                    b.ip_address, b.recorded_at \
-             FROM browser_assessments b \
-             INNER JOIN campaigns c ON c.id = b.campaign_id \
-             INNER JOIN assessment_sessions s ON s.id = b.session_id \
-             LEFT JOIN participants p ON p.id = s.participant_id \
-             WHERE b.campaign_id = ? AND b.ip_latitude IS NOT NULL AND b.ip_longitude IS NOT NULL \
-             ORDER BY b.recorded_at DESC LIMIT 500",
-        )
-        .bind(cid)
-        .fetch_all(pool)
-        .await?
-    } else {
-        sqlx::query_as::<_, IpGeoRow>(
-            "SELECT b.session_id, b.campaign_id, c.name AS campaign_name, \
-                    p.display_name AS participant_name, \
-                    b.ip_latitude, b.ip_longitude, b.ip_city, b.ip_country_name, \
-                    b.ip_address, b.recorded_at \
-             FROM browser_assessments b \
-             INNER JOIN campaigns c ON c.id = b.campaign_id \
-             INNER JOIN assessment_sessions s ON s.id = b.session_id \
-             LEFT JOIN participants p ON p.id = s.participant_id \
-             WHERE b.ip_latitude IS NOT NULL AND b.ip_longitude IS NOT NULL \
-             ORDER BY b.recorded_at DESC LIMIT 500",
-        )
-        .fetch_all(pool)
-        .await?
-    };
+    let ip_rows = sqlx::query_as::<_, IpGeoRow>(
+        "SELECT b.session_id, b.campaign_id, c.name AS campaign_name, \
+                p.display_name AS participant_name, \
+                b.ip_latitude, b.ip_longitude, b.ip_city, b.ip_country_name, \
+                b.ip_address, b.recorded_at \
+         FROM browser_assessments b \
+         INNER JOIN campaigns c ON c.id = b.campaign_id \
+         INNER JOIN assessment_sessions s ON s.id = b.session_id \
+         LEFT JOIN participants p ON p.id = s.participant_id \
+         WHERE (? IS NULL OR b.campaign_id = ?) \
+           AND (? IS NULL OR b.session_id = ?) \
+           AND b.ip_latitude IS NOT NULL AND b.ip_longitude IS NOT NULL \
+         ORDER BY b.recorded_at DESC LIMIT 500",
+    )
+    .bind(campaign_id)
+    .bind(campaign_id)
+    .bind(session_id)
+    .bind(session_id)
+    .fetch_all(pool)
+    .await?;
 
     // Return ONLY the latest GPS position per session so live watchPosition() moves the pin cleanly
-    let gps_rows = if let Some(cid) = campaign_id {
-        sqlx::query_as::<_, GpsGeoRow>(
-            "SELECT g.session_id, g.campaign_id, c.name AS campaign_name, \
-                    p.display_name AS participant_name, \
-                    g.gps_latitude, g.gps_longitude, g.gps_accuracy_m, g.recorded_at \
-             FROM geolocation_assessments g \
-             INNER JOIN campaigns c ON c.id = g.campaign_id \
-             INNER JOIN assessment_sessions s ON s.id = g.session_id \
-             LEFT JOIN participants p ON p.id = s.participant_id \
-             WHERE g.campaign_id = ? AND g.outcome = 'granted' \
-               AND g.gps_latitude IS NOT NULL AND g.gps_longitude IS NOT NULL \
-               AND g.id = (SELECT id FROM geolocation_assessments WHERE session_id = g.session_id AND outcome = 'granted' ORDER BY recorded_at DESC LIMIT 1) \
-             ORDER BY g.recorded_at DESC LIMIT 500",
-        )
-        .bind(cid)
-        .fetch_all(pool)
-        .await?
-    } else {
-        sqlx::query_as::<_, GpsGeoRow>(
-            "SELECT g.session_id, g.campaign_id, c.name AS campaign_name, \
-                    p.display_name AS participant_name, \
-                    g.gps_latitude, g.gps_longitude, g.gps_accuracy_m, g.recorded_at \
-             FROM geolocation_assessments g \
-             INNER JOIN campaigns c ON c.id = g.campaign_id \
-             INNER JOIN assessment_sessions s ON s.id = g.session_id \
-             LEFT JOIN participants p ON p.id = s.participant_id \
-             WHERE g.outcome = 'granted' \
-               AND g.gps_latitude IS NOT NULL AND g.gps_longitude IS NOT NULL \
-               AND g.id = (SELECT id FROM geolocation_assessments WHERE session_id = g.session_id AND outcome = 'granted' ORDER BY recorded_at DESC LIMIT 1) \
-             ORDER BY g.recorded_at DESC LIMIT 500",
-        )
-        .fetch_all(pool)
-        .await?
-    };
+    let gps_rows = sqlx::query_as::<_, GpsGeoRow>(
+        "SELECT g.session_id, g.campaign_id, c.name AS campaign_name, \
+                p.display_name AS participant_name, \
+                g.gps_latitude, g.gps_longitude, g.gps_accuracy_m, g.recorded_at \
+         FROM geolocation_assessments g \
+         INNER JOIN campaigns c ON c.id = g.campaign_id \
+         INNER JOIN assessment_sessions s ON s.id = g.session_id \
+         LEFT JOIN participants p ON p.id = s.participant_id \
+         WHERE (? IS NULL OR g.campaign_id = ?) \
+           AND (? IS NULL OR g.session_id = ?) \
+           AND g.outcome = 'granted' \
+           AND g.gps_latitude IS NOT NULL AND g.gps_longitude IS NOT NULL \
+           AND g.id = (SELECT id FROM geolocation_assessments WHERE session_id = g.session_id AND outcome = 'granted' ORDER BY recorded_at DESC LIMIT 1) \
+         ORDER BY g.recorded_at DESC LIMIT 500",
+    )
+    .bind(campaign_id)
+    .bind(campaign_id)
+    .bind(session_id)
+    .bind(session_id)
+    .fetch_all(pool)
+    .await?;
 
     let mut points = Vec::with_capacity(ip_rows.len() + gps_rows.len());
 

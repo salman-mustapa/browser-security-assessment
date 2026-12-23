@@ -32,7 +32,7 @@ services:
       SESSION_HEARTBEAT_TIMEOUT_SECS: "${SESSION_HEARTBEAT_TIMEOUT_SECS:-30}"
       DEFAULT_WHATSAPP_NUMBER: "${DEFAULT_WHATSAPP_NUMBER:-}"
       DEFAULT_WHATSAPP_MESSAGE: "${DEFAULT_WHATSAPP_MESSAGE:-Hello, I have completed the authorized browser security assessment.}"
-      MAP_TILE_URL: "${MAP_TILE_URL:-https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}}"
+      MAP_TILE_URL: "${MAP_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}"
       RUST_LOG: "${RUST_LOG:-bsap=info,tower_http=info}"
     volumes:
       - bsap_data:/data

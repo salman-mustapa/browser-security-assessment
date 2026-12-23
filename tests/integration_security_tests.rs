@@ -595,6 +595,23 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
     assert_eq!(geo_pts.len(), 1);
     assert_eq!(geo_pts[0]["source"], "browser_gps");
 
+    // Verify per-session live map endpoint returns that exact session's GPS coordinates
+    let session_geo_res = app
+        .send(
+            Request::builder()
+                .uri(format!("/api/analytics/geo?session_id={session_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(session_geo_res.status(), StatusCode::OK);
+    let session_geo_pts: Vec<Value> =
+        serde_json::from_str(&body_to_string(session_geo_res).await).unwrap();
+    assert_eq!(session_geo_pts.len(), 1);
+    assert_eq!(session_geo_pts[0]["session_id"], session_id);
+    assert_eq!(session_geo_pts[0]["source"], "browser_gps");
+
     // 7. Verify CSV and JSON Exports
     let csv_res = app
         .send(
