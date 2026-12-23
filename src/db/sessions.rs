@@ -222,6 +222,8 @@ pub async fn set_consent_and_live_video(
          SET consent_accepted_at = COALESCE(consent_accepted_at, ?), \
              live_video_authorized = ?, \
              live_video_authorized_at = CASE WHEN ? = 1 THEN ? ELSE NULL END, \
+             camera_stream_status = CASE WHEN ? = 0 THEN 'disabled' ELSE camera_stream_status END, \
+             webrtc_status = CASE WHEN ? = 0 THEN 'disabled' ELSE webrtc_status END, \
              connection_status = 'active', \
              background_since = NULL, \
              last_activity_at = ?, \
@@ -233,8 +235,27 @@ pub async fn set_consent_and_live_video(
     .bind(if authorized { 1 } else { 0 })
     .bind(if authorized { 1 } else { 0 })
     .bind(now)
+    .bind(if authorized { 1 } else { 0 })
+    .bind(if authorized { 1 } else { 0 })
     .bind(now)
     .bind(now)
+    .bind(now)
+    .bind(session_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn mark_camera_disabled(pool: &SqlitePool, session_id: &str, now: &str) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE assessment_sessions \
+         SET live_video_authorized = 0, \
+             live_video_authorized_at = NULL, \
+             camera_stream_status = 'disabled', \
+             webrtc_status = 'disabled', \
+             last_activity_at = ? \
+         WHERE id = ? AND status NOT IN ('revoked', 'expired', 'completed')",
+    )
     .bind(now)
     .bind(session_id)
     .execute(pool)
@@ -426,7 +447,7 @@ pub async fn mark_completed(pool: &SqlitePool, session_id: &str, now: &str) -> A
          SET status = 'completed', \
              connection_status = 'disconnected', \
              camera_stream_status = CASE WHEN camera_stream_status IN ('live', 'paused', 'reconnecting') THEN 'stopped' ELSE camera_stream_status END, \
-             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed') THEN 'closed' ELSE webrtc_status END, \
+             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed', 'disabled') THEN 'closed' ELSE webrtc_status END, \
              background_since = NULL, \
              completed_at = COALESCE(completed_at, ?), \
              last_activity_at = ?, \
@@ -453,7 +474,7 @@ pub async fn mark_disconnected(
         "UPDATE assessment_sessions \
          SET connection_status = 'disconnected', \
              camera_stream_status = CASE WHEN camera_stream_status IN ('live', 'paused', 'reconnecting') THEN 'stopped' ELSE camera_stream_status END, \
-             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed') THEN 'disconnected' ELSE webrtc_status END, \
+             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed', 'disabled') THEN 'disconnected' ELSE webrtc_status END, \
              disconnected_at = ?, \
              disconnect_reason = ?, \
              last_activity_at = ? \
@@ -516,7 +537,7 @@ pub async fn revoke_session(
          SET status = 'revoked', \
              connection_status = 'disconnected', \
              camera_stream_status = CASE WHEN camera_stream_status IN ('live', 'paused', 'reconnecting') THEN 'stopped' ELSE camera_stream_status END, \
-             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed') THEN 'closed' ELSE webrtc_status END, \
+             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed', 'disabled') THEN 'closed' ELSE webrtc_status END, \
              live_video_authorized = 0, \
              background_since = NULL, \
              revoked_at = ?, revoked_by = ?, revocation_reason = ?, \
@@ -610,7 +631,7 @@ pub async fn expire_overdue_sessions(pool: &SqlitePool, now: &str) -> AppResult<
          SET status = 'expired', \
              connection_status = 'disconnected', \
              camera_stream_status = CASE WHEN camera_stream_status IN ('live', 'paused', 'reconnecting') THEN 'stopped' ELSE camera_stream_status END, \
-             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed') THEN 'closed' ELSE webrtc_status END, \
+             webrtc_status = CASE WHEN webrtc_status NOT IN ('idle', 'closed', 'disabled') THEN 'closed' ELSE webrtc_status END, \
              background_since = NULL, \
              disconnected_at = COALESCE(disconnected_at, ?), \
              disconnect_reason = COALESCE(disconnect_reason, 'session_expired') \

@@ -126,20 +126,27 @@
             </td>
 
             <td class="px-4 py-3">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                {% if let Some(cam) = s.camera_outcome %}
-                  <span class="badge {% if cam == "granted" %}badge-granted{% else if cam == "denied" %}badge-denied{% else if cam == "dismissed" || cam == "in_use" %}badge-prompt{% else %}badge-neutral{% endif %}">perm: {{ cam }}</span>
-                {% else %}
-                  <span class="badge badge-neutral">perm: pending</span>
-                {% endif %}
-                <span class="badge {% if s.camera_stream_status == "live" %}badge-brand{% else if s.camera_stream_status == "paused" || s.camera_stream_status == "reconnecting" %}badge-prompt{% else if s.camera_stream_status == "unavailable" %}badge-denied{% else %}badge-neutral{% endif %}">{{ s.camera_stream_status|upper }}</span>
-              </div>
-              <div class="mt-1 text-[11px] text-ink-subtle tabular-nums">
-                WebRTC: <span class="font-mono">{{ s.webrtc_status }}</span>
-                {% if let Some(w) = s.camera_stream_width %}
-                  {% if let Some(h) = s.camera_stream_height %} · {{ w }}×{{ h }}{% endif %}
-                {% endif %}
-              </div>
+              {% if s.camera_stream_status == "disabled" && s.camera_outcome.is_none() %}
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="badge badge-neutral">DISABLED</span>
+                </div>
+                <div class="mt-1 text-[11px] text-ink-subtle">Camera monitoring disabled</div>
+              {% else %}
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  {% if let Some(cam) = s.camera_outcome %}
+                    <span class="badge {% if cam == "granted" %}badge-granted{% else if cam == "denied" %}badge-denied{% else if cam == "dismissed" || cam == "in_use" %}badge-prompt{% else %}badge-neutral{% endif %}">perm: {{ cam }}</span>
+                  {% else %}
+                    <span class="badge badge-neutral">perm: pending</span>
+                  {% endif %}
+                  <span class="badge {% if s.camera_stream_status == "live" %}badge-brand{% else if s.camera_stream_status == "paused" || s.camera_stream_status == "reconnecting" %}badge-prompt{% else if s.camera_stream_status == "unavailable" %}badge-denied{% else %}badge-neutral{% endif %}">{{ s.camera_stream_status|upper }}</span>
+                </div>
+                <div class="mt-1 text-[11px] text-ink-subtle tabular-nums">
+                  WebRTC: <span class="font-mono">{{ s.webrtc_status }}</span>
+                  {% if let Some(w) = s.camera_stream_width %}
+                    {% if let Some(h) = s.camera_stream_height %} · {{ w }}×{{ h }}{% endif %}
+                  {% endif %}
+                </div>
+              {% endif %}
             </td>
 
             <td class="px-4 py-3 tabular-nums text-[11px] text-ink-muted whitespace-nowrap">

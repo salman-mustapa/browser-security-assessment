@@ -21,7 +21,7 @@ const STRICT_PERMISSIONS_POLICY: &str =
     "camera=(), geolocation=(), microphone=(), payment=(), usb=()";
 
 const ASSESSMENT_PERMISSIONS_POLICY: &str =
-    "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()";
+    "camera=(), geolocation=(self), microphone=(), payment=(), usb=()";
 
 pub async fn security_headers_middleware(
     State(state): State<AppState>,

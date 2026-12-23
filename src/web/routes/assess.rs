@@ -140,10 +140,25 @@ pub async fn assessment_page(
                 }
             };
 
+            // Minimal participant interface disables camera initialization and WebRTC transmission.
+            // Stop/clear any previously active relay state and mark camera status as disabled.
+            state.media_hub.clear_session(&ctx.session.id);
+            let now_iso = Utc::now().to_rfc3339();
+            crate::db::sessions::mark_camera_disabled(&state.pool, &ctx.session.id, &now_iso)
+                .await?;
+
             let collect_geolocation = ctx.campaign.geolocation_enabled();
-            let collect_camera_permission = ctx.campaign.camera_enabled();
+            let collect_camera_permission = false;
             let consent_accepted = ctx.session.consent_accepted_at.is_some();
-            let live_video_authorized = ctx.session.live_video_authorized == 1;
+            let live_video_authorized = false;
+            let campaign_description = ctx
+                .campaign
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&ctx.campaign.authorization_notice)
+                .to_string();
             let whatsapp_url = build_whatsapp_url(
                 ctx.campaign.whatsapp_number.as_deref(),
                 ctx.campaign.whatsapp_message.as_deref(),
@@ -153,6 +168,7 @@ pub async fn assessment_page(
 
             let mut response = HtmlTemplate(AssessmentPageTemplate {
                 campaign_name: ctx.campaign.name,
+                campaign_description,
                 authorization_notice: ctx.campaign.authorization_notice,
                 participant_name: ctx.participant_name,
                 token: token.clone(),
@@ -231,6 +247,7 @@ pub async fn submit_consent(
     record_consent(
         &state.pool,
         &state.event_bus,
+        &state.media_hub,
         &token,
         body.live_video_authorized,
         body.disclosure_version.as_deref(),

@@ -205,6 +205,7 @@ pub struct AnalyticsTemplate {
 #[template(path = "assess/page.html")]
 pub struct AssessmentPageTemplate {
     pub campaign_name: String,
+    pub campaign_description: String,
     pub authorization_notice: String,
     pub participant_name: Option<String>,
     pub token: String,

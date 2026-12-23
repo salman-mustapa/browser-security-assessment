@@ -158,6 +158,15 @@
       <p class="mt-4 pt-3 border-t border-line text-[11px] text-ink-subtle">
         Privacy policy enforced: live camera preview requires explicit opt-in and runs strictly in memory—zero images or video are persisted to disk or database.
       </p>
+      {% else if session.camera_stream_status == "disabled" %}
+      <dl class="mt-3 space-y-2 text-xs">
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Camera monitoring</dt><dd><span class="badge badge-neutral">DISABLED</span></dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">WebRTC status</dt><dd><span class="badge badge-neutral">{{ session.webrtc_status }}</span></dd></div>
+        <div class="flex justify-between gap-2"><dt class="text-ink-subtle">Live video transmission</dt><dd class="text-ink-muted">Disabled</dd></div>
+      </dl>
+      <p class="mt-4 pt-3 border-t border-line text-[11px] text-ink-subtle">
+        Camera initialization, browser camera permission requests, and WebRTC streaming are disabled for this minimal participant interface configuration.
+      </p>
       {% else %}
       <p class="mt-4 text-xs text-ink-subtle">Camera permission not evaluated yet.</p>
       {% endif %}

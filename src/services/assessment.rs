@@ -348,6 +348,7 @@ pub async fn get_session_recovery_state(
 pub async fn record_consent(
     pool: &SqlitePool,
     event_bus: &EventBus,
+    media_hub: &MediaSignalHub,
     token: &str,
     live_video_authorized: bool,
     disclosure_version: Option<&str>,
@@ -361,7 +362,10 @@ pub async fn record_consent(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.chars().take(64).collect::<String>())
-        .unwrap_or_else(|| "bsap-live-v2".to_string());
+        .unwrap_or_else(|| "bsap-minimal-gps-v1".to_string());
+    if !allow_video {
+        media_hub.clear_session(&ctx.session.id);
+    }
     db::sessions::set_consent_and_live_video(pool, &ctx.session.id, allow_video, &now).await?;
 
     let summary = if allow_video {
@@ -371,7 +375,7 @@ pub async fn record_consent(
         )
     } else {
         format!(
-            "Disclosure ({disc_ver}) presented for '{}'",
+            "Disclosure ({disc_ver}) initialized for '{}' (camera monitoring disabled)",
             ctx.campaign.name
         )
     };
@@ -385,6 +389,7 @@ pub async fn record_consent(
         summary,
         Some(json!({
             "live_video_authorized": allow_video,
+            "camera_monitoring": if allow_video { "enabled" } else { "disabled" },
             "disclosure_version": disc_ver
         })),
         Some(ip_address),
@@ -1256,6 +1261,7 @@ fn normalize_camera_outcome(raw: &str) -> AppResult<&'static str> {
 fn normalize_stream_status(raw: &str) -> AppResult<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "idle" => Ok("idle"),
+        "disabled" => Ok("disabled"),
         "live" | "active" => Ok("live"),
         "paused" => Ok("paused"),
         "reconnecting" => Ok("reconnecting"),
@@ -1268,6 +1274,7 @@ fn normalize_stream_status(raw: &str) -> AppResult<&'static str> {
 fn normalize_webrtc_status(raw: &str) -> AppResult<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "idle" => Ok("idle"),
+        "disabled" => Ok("disabled"),
         "connecting" => Ok("connecting"),
         "connected" => Ok("connected"),
         "reconnecting" => Ok("reconnecting"),

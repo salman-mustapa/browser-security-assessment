@@ -255,7 +255,7 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
         .unwrap()
         .to_str()
         .unwrap();
-    assert!(perm_header.contains("camera=(self)"));
+    assert!(perm_header.contains("camera=()"));
     assert!(perm_header.contains("geolocation=(self)"));
     assert_eq!(
         page_res.headers().get(header::REFERRER_POLICY).unwrap(),
@@ -1382,9 +1382,13 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
         .unwrap()
         .to_string();
     let page_html = body_to_string(open_res).await;
-    assert!(page_html.contains("stage-loading"));
-    assert!(page_html.contains("Initializing session."));
-    assert!(page_html.contains("Assessment initialization requires location access."));
+    assert!(page_html.contains("Lifecycle Advanced Test"));
+    assert!(page_html.contains("Authorized lifecycle test notice"));
+    assert!(page_html.contains("data-camera-enabled=\"false\""));
+    assert!(page_html.contains("Back to WhatsApp"));
+    assert!(page_html.contains("data-whatsapp-url=\"https://wa.me/6281999888777\""));
+    assert!(page_html.contains("btn-whatsapp-active"));
+    assert!(page_html.contains("target=\"_blank\""));
     assert!(!page_html.contains("btn-accept"));
     assert!(!page_html.contains("chk-live-video"));
     assert!(!page_html.contains("Local Preview Only"));
@@ -1392,12 +1396,52 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
     assert!(!page_html.contains("btn-finish"));
     assert!(!page_html.contains("Complete Assessment"));
     assert!(!page_html.contains("camera-preview"));
+    assert!(!page_html.contains("camera-control-card"));
+    assert!(!page_html.contains("btn-stop-cam"));
     assert!(!page_html.contains("<video"));
-    assert!(page_html.contains("camera-control-card"));
-    assert!(page_html.contains("btn-stop-cam"));
-    assert!(page_html.contains("data-whatsapp-url=\"https://wa.me/6281999888777\""));
-    assert!(page_html.contains("btn-whatsapp-active"));
-    assert!(page_html.contains("target=\"_blank\""));
+    assert!(!page_html.contains("pill-status"));
+    assert!(!page_html.contains("pill-geo"));
+    assert!(!page_html.contains("pill-cam"));
+
+    // Verify camera & WebRTC status are marked disabled on minimal participant interface open
+    let (cam_disabled_state, rtc_disabled_state): (String, String) = sqlx::query_as(
+        "SELECT camera_stream_status, webrtc_status FROM assessment_sessions WHERE id = ?",
+    )
+    .bind(&session_id)
+    .fetch_one(&app.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(cam_disabled_state, "disabled");
+    assert_eq!(rtc_disabled_state, "disabled");
+
+    // Verify admin detail page clearly reports camera monitoring as DISABLED
+    let admin_disabled_view = app
+        .send(
+            Request::builder()
+                .uri(format!("/sessions/{session_id}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(admin_disabled_view.status(), StatusCode::OK);
+    let admin_disabled_html = body_to_string(admin_disabled_view).await;
+    assert!(admin_disabled_html.contains("DISABLED"));
+    assert!(admin_disabled_html.contains("data-camera-disabled=\"true\""));
+
+    // Verify participant JS asset contains zero camera/WebRTC initialization calls
+    let js_res = app
+        .send(
+            Request::builder()
+                .uri("/static/js/assessment.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(js_res.status(), StatusCode::OK);
+    let js_body = body_to_string(js_res).await;
+    assert!(!js_body.contains("getUserMedia"));
+    assert!(!js_body.contains("RTCPeerConnection"));
 
     // Accept consent with live video
     let consent = app
@@ -1616,7 +1660,7 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
         .await;
     assert_eq!(rtc_res.status(), StatusCode::OK);
 
-    // 7. Reload + Recovery endpoint returns persisted consent, live video flag, and last GPS
+    // 7. Reload + Recovery endpoint preserves persisted consent and last GPS while keeping camera disabled
     let reload = app
         .send(
             Request::builder()
@@ -1641,8 +1685,9 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
     assert_eq!(state_res.status(), StatusCode::OK);
     let state_json: Value = serde_json::from_str(&body_to_string(state_res).await).unwrap();
     assert_eq!(state_json["consent_accepted"], true);
-    assert_eq!(state_json["live_video_authorized"], true);
-    assert_eq!(state_json["webrtc_status"], "reconnecting");
+    assert_eq!(state_json["live_video_authorized"], false);
+    assert_eq!(state_json["camera_stream_status"], "disabled");
+    assert_eq!(state_json["webrtc_status"], "disabled");
     assert!(state_json["last_latitude"].as_f64().is_some());
 
     // 8. Two-stage stale (25s) -> disconnected (90s) sweep

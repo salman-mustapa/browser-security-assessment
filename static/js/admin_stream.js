@@ -35,8 +35,13 @@
     if (!panel) return;
 
     var sessionId = panel.getAttribute("data-session-id");
+    var cameraDisabled = panel.getAttribute("data-camera-disabled") === "true";
     var initiallyAuthorized = panel.getAttribute("data-live-authorized") === "true";
     var initiallyActive = panel.getAttribute("data-stream-active") === "true";
+
+    if (cameraDisabled) {
+      return;
+    }
 
     var statusBadge = document.getElementById("admin-stream-status");
     var webrtcBadge = document.getElementById("admin-webrtc-status");

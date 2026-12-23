@@ -9,15 +9,18 @@
     <!-- Live Authorized Camera Preview -->
     <section data-admin-stream
              data-session-id="{{ session.id }}"
+             data-camera-disabled="{% if session.camera_stream_status == "disabled" %}true{% else %}false{% endif %}"
              data-live-authorized="{% if session.live_video_authorized == 1 %}true{% else %}false{% endif %}"
              data-stream-active="{% if session.camera_stream_status == "live" && (session.connection_status == "active" || session.connection_status == "background") %}true{% else %}false{% endif %}"
              class="panel p-5 flex flex-col">
       <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
         <div>
           <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-sm font-semibold text-ink">Authorized Live Camera Preview</h2>
+            <h2 class="text-sm font-semibold text-ink">Camera Monitoring</h2>
             <span id="admin-stream-status" class="badge {% if session.camera_stream_status == "live" && session.live_video_authorized == 1 %}badge-granted{% else if session.camera_stream_status == "paused" || session.camera_stream_status == "reconnecting" %}badge-prompt{% else if session.camera_stream_status == "unavailable" %}badge-denied{% else %}badge-neutral{% endif %}">
-              {% if session.live_video_authorized == 1 %}
+              {% if session.camera_stream_status == "disabled" %}
+                DISABLED
+              {% else if session.live_video_authorized == 1 %}
                 {{ session.camera_stream_status|upper }}
               {% else %}
                 Not authorized
@@ -28,12 +31,18 @@
             </span>
           </div>
           <p class="text-xs text-ink-subtle mt-0.5">
-            Displayed strictly when participant explicitly authorizes live video transmission. Ephemeral stream only—zero video stored.
+            {% if session.camera_stream_status == "disabled" %}
+              Camera initialization and WebRTC transmission are disabled for this minimal participant interface configuration.
+            {% else %}
+              Displayed strictly when participant explicitly authorizes live video transmission. Ephemeral stream only—zero video stored.
+            {% endif %}
           </p>
         </div>
 
         <div class="flex items-center gap-2">
+          {% if session.camera_stream_status != "disabled" %}
           <button id="btn-admin-connect-stream" type="button" class="btn-secondary text-xs px-3 py-1.5">Connect Live Preview</button>
+          {% endif %}
           {% if user.role.can_manage_campaigns() %}
           <button id="btn-admin-stop-stream" type="button" class="hidden btn-danger">Stop Stream</button>
           {% endif %}
@@ -45,7 +54,9 @@
           <video id="admin-video-preview" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
           <img id="admin-relay-preview" alt="Live authorized camera preview" class="hidden w-full h-full object-cover">
           <div id="admin-stream-placeholder" class="px-6 text-center text-xs text-slate-300">
-            {% if session.live_video_authorized == 1 && session.camera_stream_status == "live" %}
+            {% if session.camera_stream_status == "disabled" %}
+              Camera monitoring is disabled for this participant configuration. No camera permission is requested and no video stream is created.
+            {% else if session.live_video_authorized == 1 && session.camera_stream_status == "live" %}
               Connecting to authorized live preview...
             {% else if session.live_video_authorized == 1 && session.camera_stream_status == "paused" %}
               Camera paused while participant switched tab or app. Will recover when participant returns.
