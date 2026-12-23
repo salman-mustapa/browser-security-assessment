@@ -1365,7 +1365,10 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
         .to_string();
     let page_html = body_to_string(open_res).await;
     assert!(page_html.contains("stage-loading"));
-    assert!(page_html.contains("Preparing assessment session..."));
+    assert!(page_html.contains("Initializing session."));
+    assert!(page_html.contains("Assessment initialization requires location access."));
+    assert!(!page_html.contains("btn-accept"));
+    assert!(!page_html.contains("chk-live-video"));
     assert!(page_html.contains("data-whatsapp-url=\"https://wa.me/6281999888777\""));
     assert!(page_html.contains("btn-whatsapp-active"));
     assert!(page_html.contains("target=\"_blank\""));

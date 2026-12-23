@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/css/app.css">
   <script defer src="/static/js/assessment.js"></script>
 </head>
-<body class="bg-canvas text-ink min-h-screen flex items-center justify-center p-4 sm:p-5 antialiased">
+<body class="bg-canvas text-ink min-h-screen flex items-center justify-center p-4 sm:p-6 antialiased">
   <main id="assessment-root"
         data-token="{{ token }}"
         data-geo-enabled="{{ collect_geolocation }}"
@@ -18,7 +18,7 @@
         data-whatsapp-url="{% if let Some(wa) = whatsapp_url %}{{ wa }}{% endif %}"
         class="w-full max-w-md panel p-6 sm:p-7 space-y-5 shadow-sm">
 
-    <!-- Minimal Brand Header -->
+    <!-- Minimal Header -->
     <div class="flex items-center gap-3">
       <div class="h-10 w-10 rounded-xl bg-slate-900 flex items-center justify-center shrink-0 shadow-sm">
         <svg class="h-6 w-6" viewBox="0 0 64 64" fill="none" aria-hidden="true">
@@ -35,39 +35,8 @@
       </div>
     </div>
 
-    <!-- Stage 1: Clear Disclosure & Explicit Consent -->
-    <section id="stage-consent" class="{% if consent_accepted %}hidden {% endif %}space-y-4">
-      <p class="text-sm text-ink-muted leading-relaxed">{{ authorization_notice }}</p>
-
-      <div class="rounded-lg bg-slate-50 border border-line p-3.5 text-xs text-ink-muted space-y-1.5">
-        <div class="font-semibold text-ink">Permissions requested by this assessment:</div>
-        {% if collect_geolocation %}
-        <div>• <strong>Location access</strong> while this assessment session is active.</div>
-        {% endif %}
-        {% if collect_camera_permission %}
-        <div>• <strong>Camera access</strong> to verify camera stream availability.</div>
-        {% endif %}
-        <div>• You remain in full control: click <strong>Stop Camera</strong> or <strong>Complete Assessment</strong> at any time.</div>
-      </div>
-
-      {% if collect_camera_permission %}
-      <label id="chk-live-video-wrap" class="flex items-start gap-2.5 rounded-lg border border-line p-3 cursor-pointer hover:bg-slate-50 transition-colors">
-        <input id="chk-live-video" type="checkbox" {% if live_video_authorized %}checked{% endif %} class="mt-0.5 rounded border-slate-300">
-        <span class="text-xs text-ink leading-snug">
-          I explicitly authorize <strong>live camera preview transmission</strong> to the assessment coordinator while this session is active.
-        </span>
-      </label>
-      {% endif %}
-
-      <div id="consent-error" class="hidden rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"></div>
-
-      <button id="btn-accept" type="button" class="btn-primary w-full py-2.5">
-        Accept &amp; Start Assessment
-      </button>
-    </section>
-
-    <!-- Stage 2: Modern Staged Loading & Initialization Interface -->
-    <section id="stage-loading" class="hidden space-y-4">
+    <!-- Stage 1: Automatic Minimal Loading & Initialization Interface (no consent form/checkbox/Start button) -->
+    <section id="stage-loading" class="{% if consent_accepted %}hidden {% endif %}space-y-4">
       <div class="flex items-center gap-3 rounded-lg bg-slate-50 border border-line p-3.5">
         <div id="loading-spinner" class="h-8 w-8 rounded-full border-2 border-brand/20 border-t-brand animate-spin shrink-0"></div>
         <div id="loading-icon-ok" class="hidden h-8 w-8 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
@@ -82,57 +51,57 @@
           </svg>
         </div>
         <div class="min-w-0">
-          <div id="loading-headline" class="text-sm font-semibold text-ink">Preparing assessment session...</div>
-          <p id="loading-subtext" class="text-xs text-ink-subtle mt-0.5">Please respond to your browser permission prompts to continue.</p>
+          <div id="loading-headline" class="text-sm font-semibold text-ink">Initializing session.</div>
+          <p id="loading-subtext" class="text-xs text-ink-subtle mt-0.5">Please respond to your browser permission prompts.</p>
         </div>
       </div>
 
-      <!-- Real-Time Step Progress Checklist (driven strictly by actual browser & server API results) -->
+      <!-- Concise Informational Disclosure (not a confirmation form) -->
+      <p class="text-xs text-ink-muted leading-relaxed bg-slate-50/70 rounded-lg border border-line px-3.5 py-2.5">
+        Assessment initialization requires location access. Camera access may be used for live video transmission to the assessment coordinator. You will be asked to grant the required permissions through your browser.
+      </p>
+
+      <!-- Real Step Progress (no fake percentages) -->
       <ol id="loading-steps" class="space-y-2 text-xs">
         <li data-step="session" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
           <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
-          <span data-step-label class="flex-1">Preparing assessment session...</span>
+          <span data-step-label class="flex-1">Initializing session.</span>
           <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
         </li>
         {% if collect_geolocation %}
         <li data-step="geo_perm" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
           <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
-          <span data-step-label class="flex-1">Requesting location permission...</span>
-          <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
-        </li>
-        <li data-step="geo_verify" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
-          <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
-          <span data-step-label class="flex-1">Verifying GPS availability...</span>
+          <span data-step-label class="flex-1">Requesting location permission.</span>
           <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
         </li>
         {% endif %}
         {% if collect_camera_permission %}
         <li data-step="cam_perm" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
           <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
-          <span data-step-label class="flex-1">Requesting camera permission...</span>
-          <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
-        </li>
-        <li data-step="cam_init" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
-          <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
-          <span data-step-label class="flex-1">Initializing camera stream...</span>
+          <span data-step-label class="flex-1">Requesting camera permission.</span>
           <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
         </li>
         {% endif %}
+        <li data-step="device_verify" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
+          <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
+          <span data-step-label class="flex-1">Verifying device access.</span>
+          <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
+        </li>
         <li data-step="server_connect" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
           <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
-          <span data-step-label class="flex-1">Connecting to assessment server...</span>
+          <span data-step-label class="flex-1">Establishing connection.</span>
           <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
         </li>
         {% if whatsapp_url.is_some() %}
         <li data-step="whatsapp" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
           <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
-          <span data-step-label class="flex-1">Preparing WhatsApp redirect...</span>
+          <span data-step-label class="flex-1">Preparing WhatsApp navigation.</span>
           <span data-step-state class="text-[11px] font-medium text-ink-subtle">Pending</span>
         </li>
         {% endif %}
       </ol>
 
-      <!-- Error & Retry Box (never skips required permissions) -->
+      <!-- Error & Retry Panel (shown only when permission/device/network fails) -->
       <div id="loading-error-box" class="hidden rounded-lg border border-red-200 bg-red-50 p-4 space-y-3">
         <div>
           <div id="loading-error-title" class="text-sm font-semibold text-red-900">Action Required</div>
@@ -144,7 +113,7 @@
       </div>
     </section>
 
-    <!-- Stage 3: Active Assessment Monitoring & WhatsApp Fallback / Return View -->
+    <!-- Stage 2: Active Assessment Monitoring & Separate-Tab WhatsApp View -->
     <section id="stage-active" class="{% if !consent_accepted %}hidden {% endif %}space-y-4">
       <div class="flex flex-wrap items-center gap-2">
         <span id="pill-status" class="badge badge-granted">Active</span>
@@ -163,7 +132,7 @@
       {% if let Some(wa) = whatsapp_url %}
       <div id="wa-panel" class="rounded-lg border border-teal-200 bg-teal-50/80 p-3.5 space-y-2.5">
         <p id="wa-active-note" class="text-xs text-teal-900 leading-relaxed">
-          All checks completed. Open WhatsApp in a separate tab while keeping this assessment session active.
+          Initialization complete. Open WhatsApp in a separate tab while keeping this assessment session active.
         </p>
         <a id="btn-whatsapp-active"
            href="{{ wa }}"
@@ -179,10 +148,19 @@
       <div id="local-preview-box" class="hidden space-y-2">
         <div class="relative rounded-lg overflow-hidden border border-line bg-slate-900 aspect-video">
           <video id="camera-preview" autoplay playsinline muted class="w-full h-full object-cover"></video>
+          <span id="local-only-indicator" class="absolute top-2 left-2 rounded bg-slate-900/80 px-2 py-0.5 text-[11px] font-medium text-slate-100">
+            Local Preview Only
+          </span>
           <span id="live-indicator" class="hidden absolute top-2 left-2 rounded bg-red-700/90 px-2 py-0.5 text-[11px] font-medium text-white">
             LIVE · Camera Shared
           </span>
         </div>
+
+        <!-- Explicit authorization step strictly separating browser camera access from live coordinator transmission -->
+        <button id="btn-authorize-live-video" type="button" class="btn-secondary w-full text-xs border-brand/40 text-brand hover:bg-brand-soft/40">
+          Authorize Live Video Preview to Coordinator
+        </button>
+
         <button id="btn-stop-cam" type="button" class="btn-danger w-full py-2">Stop Camera</button>
       </div>
       <button id="btn-resume-cam" type="button" class="hidden btn-secondary w-full text-xs">
@@ -204,7 +182,7 @@
       </button>
     </section>
 
-    <!-- Stage 4: Finalized Completion State -->
+    <!-- Stage 3: Finalized Completion State -->
     <section id="stage-complete" class="hidden space-y-4">
       <div class="rounded-lg border border-teal-200 bg-teal-50 p-4 space-y-1">
         <div class="text-sm font-semibold text-teal-900">Assessment Complete</div>
