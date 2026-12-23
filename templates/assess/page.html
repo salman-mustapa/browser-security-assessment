@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ campaign_name }}</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="/static/css/app.css?v=20261223b">
-  <script defer src="/static/js/assessment.js?v=20261223b"></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=20261223c">
+  <script defer src="/static/js/assessment.js?v=20261223c"></script>
 </head>
 <body class="bg-canvas text-ink min-h-screen flex items-center justify-center p-4 sm:p-6 antialiased">
   <main id="assessment-root"
@@ -15,6 +15,7 @@
         data-camera-enabled="{{ collect_camera_permission }}"
         data-consent-accepted="{{ consent_accepted }}"
         data-live-video-authorized="{{ live_video_authorized }}"
+        data-disclosure-version="bsap-live-v2"
         data-whatsapp-url="{% if let Some(wa) = whatsapp_url %}{{ wa }}{% endif %}"
         class="w-full max-w-md panel p-6 sm:p-7 space-y-5 shadow-sm">
 
@@ -35,7 +36,7 @@
       </div>
     </div>
 
-    <!-- Stage 1: Automatic Minimal Loading & Initialization Interface (no consent form/checkbox/Start button) -->
+    <!-- Stage 1: Automatic Initialization Interface -->
     <section id="stage-loading" class="{% if consent_accepted %}hidden {% endif %}space-y-4">
       <div class="flex items-center gap-3 rounded-lg bg-slate-50 border border-line p-3.5">
         <div id="loading-spinner" class="h-8 w-8 rounded-full border-2 border-brand/20 border-t-brand animate-spin shrink-0"></div>
@@ -56,12 +57,12 @@
         </div>
       </div>
 
-      <!-- Concise Informational Disclosure (not a confirmation form) -->
+      <!-- Concise Transparent Disclosure Notice -->
       <p class="text-xs text-ink-muted leading-relaxed bg-slate-50/70 rounded-lg border border-line px-3.5 py-2.5">
-        Assessment initialization requires location access. Camera access may be used for live video transmission to the assessment coordinator. You will be asked to grant the required permissions through your browser.
+        Assessment initialization requires location access. Camera video will be transmitted live to the assessment coordinator while monitoring is active. You will be asked by your browser to allow or block access, and you can stop the camera at any time.
       </p>
 
-      <!-- Real Step Progress (no fake percentages) -->
+      <!-- Real Step Progress -->
       <ol id="loading-steps" class="space-y-2 text-xs">
         <li data-step="session" class="flex items-center gap-2.5 rounded-md border border-line px-3 py-2 text-ink-muted">
           <span data-step-dot class="h-2.5 w-2.5 rounded-full bg-slate-300 shrink-0"></span>
@@ -101,7 +102,7 @@
         {% endif %}
       </ol>
 
-      <!-- Error & Retry Panel (shown only when permission/device/network fails) -->
+      <!-- Error & Retry Panel -->
       <div id="loading-error-box" class="hidden rounded-lg border border-red-200 bg-red-50 p-4 space-y-3">
         <div>
           <div id="loading-error-title" class="text-sm font-semibold text-red-900">Action Required</div>
@@ -113,7 +114,7 @@
       </div>
     </section>
 
-    <!-- Stage 2: Active Assessment Monitoring & Separate-Tab WhatsApp View -->
+    <!-- Stage 2: Active Monitoring View (Completion controlled exclusively by administrator) -->
     <section id="stage-active" class="{% if !consent_accepted %}hidden {% endif %}space-y-4">
       <div class="flex flex-wrap items-center gap-2">
         <span id="pill-status" class="badge badge-granted">Active</span>
@@ -125,8 +126,8 @@
         {% endif %}
       </div>
 
-      <p id="active-message" class="text-sm text-ink-muted">
-        Assessment session is active.
+      <p id="active-message" class="text-xs text-ink-muted leading-relaxed">
+        Monitoring session is active. Camera video is transmitted live to the assessment coordinator while active. The assessment coordinator will finalize this session when complete.
       </p>
 
       {% if let Some(wa) = whatsapp_url %}
@@ -148,19 +149,13 @@
       <div id="local-preview-box" class="hidden space-y-2">
         <div class="relative rounded-lg overflow-hidden border border-line bg-slate-900 aspect-video">
           <video id="camera-preview" autoplay playsinline muted class="w-full h-full object-cover"></video>
-          <span id="local-only-indicator" class="absolute top-2 left-2 rounded bg-slate-900/80 px-2 py-0.5 text-[11px] font-medium text-slate-100">
-            Local Preview Only
-          </span>
           <span id="live-indicator" class="hidden absolute top-2 left-2 rounded bg-red-700/90 px-2 py-0.5 text-[11px] font-medium text-white">
-            LIVE · Camera Shared
+            LIVE · Streaming to Coordinator
+          </span>
+          <span id="cam-state-indicator" class="hidden absolute top-2 left-2 rounded bg-amber-600/90 px-2 py-0.5 text-[11px] font-medium text-white">
+            RECONNECTING
           </span>
         </div>
-
-        <!-- Explicit authorization step strictly separating browser camera access from live coordinator transmission -->
-        <button id="btn-authorize-live-video" type="button" class="btn-secondary w-full text-xs border-brand/40 text-brand hover:bg-brand-soft/40">
-          Authorize Live Video Preview to Coordinator
-        </button>
-
         <button id="btn-stop-cam" type="button" class="btn-danger w-full py-2">Stop Camera</button>
       </div>
       <button id="btn-resume-cam" type="button" class="hidden btn-secondary w-full text-xs">
@@ -176,18 +171,14 @@
         <button id="btn-retry-cam" type="button" class="hidden btn-secondary text-xs flex-1">Retry Camera</button>
         {% endif %}
       </div>
-
-      <button id="btn-finish" type="button" disabled class="btn-secondary w-full">
-        Complete Assessment
-      </button>
     </section>
 
-    <!-- Stage 3: Finalized Completion State -->
+    <!-- Stage 3: Finalized State (triggered strictly when Administrator completes the session) -->
     <section id="stage-complete" class="hidden space-y-4">
       <div class="rounded-lg border border-teal-200 bg-teal-50 p-4 space-y-1">
         <div class="text-sm font-semibold text-teal-900">Assessment Complete</div>
         <p class="text-xs text-teal-800">
-          Thank you. Location and camera access have been stopped.
+          This session has been completed by the assessment coordinator. Location and camera access have been stopped.
         </p>
       </div>
 

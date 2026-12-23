@@ -20,10 +20,10 @@ use crate::error::{AppError, AppResult};
 use crate::events::RealtimeEvent;
 use crate::security::rate_limit::RateLimitScope;
 use crate::services::assessment::{
-    complete_assessment, get_session_recovery_state, mark_assessment_incomplete,
-    open_assessment_session, record_browser_assessment, record_camera_assessment,
-    record_camera_stream_state, record_consent, record_disconnect, record_geolocation_assessment,
-    record_heartbeat, record_visibility_change, record_webrtc_state, record_whatsapp_opened,
+    get_session_recovery_state, mark_assessment_incomplete, open_assessment_session,
+    record_browser_assessment, record_camera_assessment, record_camera_stream_state,
+    record_consent, record_disconnect, record_geolocation_assessment, record_heartbeat,
+    record_visibility_change, record_webrtc_state, record_whatsapp_opened,
     require_live_video_session, validate_session_access, BrowserPayload, CameraPayload,
     CameraStreamPayload, DisconnectPayload, GeolocationPayload, HeartbeatPayload,
     IncompletePayload, VisibilityPayload, WebRtcStatePayload,
@@ -38,6 +38,7 @@ use crate::web::templates::{AssessmentInvalidTemplate, AssessmentPageTemplate, H
 pub struct ConsentPayload {
     #[serde(default)]
     pub live_video_authorized: bool,
+    pub disclosure_version: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -226,13 +227,20 @@ pub async fn submit_consent(
         return Err(AppError::TooManyRequests);
     }
 
-    let live_video = payload
-        .map(|Json(p)| p.live_video_authorized)
-        .unwrap_or(false);
-    record_consent(&state.pool, &state.event_bus, &token, live_video, &ip).await?;
-    Ok(Json(
-        json!({ "status": "ok", "live_video_authorized": live_video }),
-    ))
+    let body = payload.map(|Json(p)| p).unwrap_or_default();
+    record_consent(
+        &state.pool,
+        &state.event_bus,
+        &token,
+        body.live_video_authorized,
+        body.disclosure_version.as_deref(),
+        &ip,
+    )
+    .await?;
+    Ok(Json(json!({
+        "status": "ok",
+        "live_video_authorized": body.live_video_authorized
+    })))
 }
 
 pub async fn submit_visibility(
@@ -559,15 +567,12 @@ pub async fn submit_incomplete(
     Ok(Json(json!({ "status": "incomplete" })))
 }
 
+/// Session completion is strictly restricted to authenticated administrators/assessors
+/// via `POST /sessions/{id}/complete`. Participant tokens cannot invoke completion.
 pub async fn submit_complete(
-    State(state): State<AppState>,
-    ClientIp(ip): ClientIp,
-    Path(token): Path<String>,
+    State(_state): State<AppState>,
+    ClientIp(_ip): ClientIp,
+    Path(_token): Path<String>,
 ) -> AppResult<impl IntoResponse> {
-    if !state.rate_limiter.check(RateLimitScope::Assess, &ip) {
-        return Err(AppError::TooManyRequests);
-    }
-
-    complete_assessment(&state.pool, &state.event_bus, &state.media_hub, &token, &ip).await?;
-    Ok(Json(json!({ "status": "completed" })))
+    Err::<StatusCode, AppError>(AppError::Forbidden)
 }

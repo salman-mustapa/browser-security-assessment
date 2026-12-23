@@ -544,7 +544,8 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
         .await;
     assert_eq!(cam_stop.status(), StatusCode::OK);
 
-    let done_res = app
+    // Participant endpoint must reject completion (admin-exclusive control)
+    let participant_complete = app
         .send(
             Request::builder()
                 .method(Method::POST)
@@ -554,7 +555,24 @@ async fn end_to_end_campaign_assessment_analytics_export_and_revocation() {
                 .unwrap(),
         )
         .await;
-    assert_eq!(done_res.status(), StatusCode::OK);
+    assert_eq!(participant_complete.status(), StatusCode::FORBIDDEN);
+
+    // Administrator completes the session via /sessions/{id}/complete
+    let done_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/sessions/{session_id}/complete"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&redirect_to=/sessions/{session_id}",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(done_res.status(), StatusCode::SEE_OTHER);
 
     // 6. Verify Analytics Overview & Geo Map API (latest per session, no duplicate inflation)
     let overview_res = app
@@ -1369,6 +1387,11 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
     assert!(page_html.contains("Assessment initialization requires location access."));
     assert!(!page_html.contains("btn-accept"));
     assert!(!page_html.contains("chk-live-video"));
+    assert!(!page_html.contains("Local Preview Only"));
+    assert!(!page_html.contains("btn-authorize-live-video"));
+    assert!(!page_html.contains("btn-finish"));
+    assert!(!page_html.contains("Complete Assessment"));
+    assert!(page_html.contains("btn-stop-cam"));
     assert!(page_html.contains("data-whatsapp-url=\"https://wa.me/6281999888777\""));
     assert!(page_html.contains("btn-whatsapp-active"));
     assert!(page_html.contains("target=\"_blank\""));
@@ -1675,8 +1698,8 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
             .unwrap();
     assert_eq!(conn_disc, "disconnected");
 
-    // 9. Complete session and verify completed cannot be reactivated by heartbeat/visibility/state
-    let complete_res = app
+    // 9. Participant cannot complete session; administrator completes it and completed cannot be reactivated
+    let participant_try = app
         .send(
             Request::builder()
                 .method(Method::POST)
@@ -1686,7 +1709,23 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
                 .unwrap(),
         )
         .await;
-    assert_eq!(complete_res.status(), StatusCode::OK);
+    assert_eq!(participant_try.status(), StatusCode::FORBIDDEN);
+
+    let complete_res = app
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/sessions/{session_id}/complete"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "_csrf={}&redirect_to=/sessions/{session_id}",
+                    url_encode(&csrf)
+                )))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(complete_res.status(), StatusCode::SEE_OTHER);
 
     for (method, path, body) in [
         (Method::POST, format!("/api/assess/{token}/heartbeat"), "{}"),

@@ -350,22 +350,28 @@ pub async fn record_consent(
     event_bus: &EventBus,
     token: &str,
     live_video_authorized: bool,
+    disclosure_version: Option<&str>,
     ip_address: &str,
 ) -> AppResult<()> {
     let ctx = require_valid_api_session(pool, token).await?;
     let now_dt = Utc::now();
     let now = now_dt.to_rfc3339();
     let allow_video = live_video_authorized && ctx.campaign.camera_enabled();
+    let disc_ver = disclosure_version
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(64).collect::<String>())
+        .unwrap_or_else(|| "bsap-live-v2".to_string());
     db::sessions::set_consent_and_live_video(pool, &ctx.session.id, allow_video, &now).await?;
 
     let summary = if allow_video {
         format!(
-            "Participant explicitly accepted assessment and authorized live video preview for '{}'",
+            "Disclosure ({disc_ver}) presented and live camera transmission enabled for '{}'",
             ctx.campaign.name
         )
     } else {
         format!(
-            "Participant explicitly accepted assessment notice for '{}'",
+            "Disclosure ({disc_ver}) presented for '{}'",
             ctx.campaign.name
         )
     };
@@ -377,7 +383,10 @@ pub async fn record_consent(
         &ctx.campaign.id,
         "consent_accepted",
         summary,
-        Some(json!({ "live_video_authorized": allow_video })),
+        Some(json!({
+            "live_video_authorized": allow_video,
+            "disclosure_version": disc_ver
+        })),
         Some(ip_address),
         now_dt,
     )
@@ -1088,6 +1097,7 @@ pub async fn mark_assessment_incomplete(
     .await
 }
 
+#[allow(dead_code)]
 pub async fn complete_assessment(
     pool: &SqlitePool,
     event_bus: &EventBus,

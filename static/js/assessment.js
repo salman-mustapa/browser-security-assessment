@@ -32,12 +32,12 @@
     var camEnabled = root.getAttribute("data-camera-enabled") === "true";
     var initialConsentAccepted = root.getAttribute("data-consent-accepted") === "true";
     var initialLiveVideoAuthorized = root.getAttribute("data-live-video-authorized") === "true";
+    var disclosureVersion = root.getAttribute("data-disclosure-version") || "bsap-live-v2";
     var whatsappUrl = (root.getAttribute("data-whatsapp-url") || "").trim();
 
     var state = {
       consentAccepted: initialConsentAccepted,
-      // Strictly distinguish browser camera permission from explicit authorization to transmit video
-      liveVideoAuthorized: initialLiveVideoAuthorized,
+      liveVideoAuthorized: initialLiveVideoAuthorized || camEnabled,
       workflowRunning: false,
       browserDone: false,
       geoGranted: !geoEnabled,
@@ -93,9 +93,8 @@
 
     var localPreviewBox = document.getElementById("local-preview-box");
     var camVideo = document.getElementById("camera-preview");
-    var localOnlyIndicator = document.getElementById("local-only-indicator");
     var liveIndicator = document.getElementById("live-indicator");
-    var btnAuthorizeLiveVideo = document.getElementById("btn-authorize-live-video");
+    var camStateIndicator = document.getElementById("cam-state-indicator");
     var btnStopCam = document.getElementById("btn-stop-cam");
     var btnResumeCam = document.getElementById("btn-resume-cam");
     var retryActions = document.getElementById("retry-actions");
@@ -103,7 +102,6 @@
     var btnRetryCam = document.getElementById("btn-retry-cam");
     var btnWhatsappActive = document.getElementById("btn-whatsapp-active");
     var waActiveNote = document.getElementById("wa-active-note");
-    var btnFinish = document.getElementById("btn-finish");
 
     function apiUrl(path) {
       return "/api/assess/" + encodeURIComponent(token) + path;
@@ -189,15 +187,29 @@
       if (stageComplete) stageComplete.classList.toggle("hidden", stageName !== "complete");
     }
 
-    function syncLiveVideoIndicators() {
-      var sharing = Boolean(state.liveVideoAuthorized && hasLiveCameraTrack());
-      if (liveIndicator) liveIndicator.classList.toggle("hidden", !sharing);
-      if (localOnlyIndicator) localOnlyIndicator.classList.toggle("hidden", sharing);
-      if (btnAuthorizeLiveVideo) {
-        btnAuthorizeLiveVideo.classList.toggle(
-          "hidden",
-          Boolean(state.liveVideoAuthorized) || !hasLiveCameraTrack()
-        );
+    function syncCameraOverlays() {
+      var isLiveStreaming =
+        hasLiveCameraTrack() &&
+        state.camStreamStatus === "live" &&
+        (state.webrtcStatus === "connected" ||
+          state.webrtcStatus === "relay_fallback" ||
+          state.signalingSource !== null);
+
+      if (liveIndicator) {
+        liveIndicator.classList.toggle("hidden", !isLiveStreaming);
+      }
+      if (camStateIndicator) {
+        if (isLiveStreaming || !hasLiveCameraTrack()) {
+          camStateIndicator.classList.add("hidden");
+        } else {
+          camStateIndicator.textContent =
+            state.camStreamStatus === "paused"
+              ? "PAUSED"
+              : state.camStreamStatus === "stopped"
+              ? "STOPPED"
+              : "RECONNECTING";
+          camStateIndicator.classList.remove("hidden");
+        }
       }
     }
 
@@ -344,6 +356,7 @@
       if (state.ended && status !== "closed") return;
       if (state.webrtcStatus === status && !reason) return;
       state.webrtcStatus = status;
+      syncCameraOverlays();
       postJson("/webrtc/state", {
         status: status,
         reason: reason || null
@@ -353,11 +366,7 @@
     function reportCameraStreamStatus(status, reason, width, height) {
       state.camStreamStatus = status;
       if (status === "live") {
-        setBadge(
-          pillCam,
-          state.liveVideoAuthorized ? "Camera: LIVE (shared)" : "Camera: LIVE (local)",
-          "badge-granted"
-        );
+        setBadge(pillCam, "Camera: LIVE", "badge-granted");
       } else if (status === "paused") {
         setBadge(pillCam, "Camera: PAUSED", "badge-prompt");
       } else if (status === "reconnecting") {
@@ -368,7 +377,7 @@
         setBadge(pillCam, "Camera: STOPPED", "badge-neutral");
       }
 
-      syncLiveVideoIndicators();
+      syncCameraOverlays();
 
       if (btnResumeCam) {
         var canResume =
@@ -416,7 +425,7 @@
       }
       if (btnRetryGeo) btnRetryGeo.classList.toggle("hidden", !needRetryGeo);
       if (btnRetryCam) btnRetryCam.classList.toggle("hidden", !needRetryCam);
-      syncLiveVideoIndicators();
+      syncCameraOverlays();
 
       if (state.geoGranted && state.camGranted) {
         setBadge(
@@ -426,16 +435,14 @@
         );
         if (activeMessage) {
           activeMessage.textContent =
-            "All required device checks verified. This assessment session remains active while open.";
+            "Monitoring session is active. Camera video is transmitted live to the assessment coordinator while active. The assessment coordinator will finalize this session when complete.";
         }
-        if (btnFinish) btnFinish.disabled = false;
       } else if (state.geoDone && state.camDone) {
         setBadge(pillStatus, "Incomplete", "badge-denied");
         if (activeMessage) {
           activeMessage.textContent =
             "Required permissions are missing. Grant browser permissions and tap Retry.";
         }
-        if (btnFinish) btnFinish.disabled = true;
       }
     }
 
@@ -538,10 +545,10 @@
         } catch (_) {}
         state.signalingSource = null;
       }
+      syncCameraOverlays();
     }
 
     // Ephemeral HTTPS preview relay used ONLY if strict symmetric NAT blocks WebRTC ICE
-    // AND participant has explicitly authorized live video transmission.
     function startEphemeralRelayFallback() {
       if (!state.liveVideoAuthorized || !hasLiveCameraTrack() || !camVideo || state.ended) return;
       if (state.relayTimer) return;
@@ -552,6 +559,7 @@
       var ctx = canvas.getContext("2d");
 
       reportWebRtcState("relay_fallback", "ice_fallback");
+      reportCameraStreamStatus("live", "relay_fallback_active");
       postJson("/webrtc/signal", { kind: "relay_active", payload: { fps: 2 } }).catch(function () {});
 
       state.relayTimer = setInterval(function () {
@@ -592,6 +600,7 @@
       }
       var delay = Math.min(10000, 1500 * state.webrtcReconnectAttempt);
       reportWebRtcState("reconnecting", "attempt_" + state.webrtcReconnectAttempt);
+      reportCameraStreamStatus("reconnecting", "webrtc_reconnecting");
       state.webrtcReconnectTimer = setTimeout(function () {
         state.webrtcReconnectTimer = null;
         startWebRtcOffer();
@@ -631,8 +640,10 @@
           state.webrtcReconnectAttempt = 0;
           stopRelayLoop();
           reportWebRtcState("connected", "p2p_established");
+          reportCameraStreamStatus("live", "webrtc_connected");
         } else if (st === "disconnected") {
           reportWebRtcState("reconnecting", "ice_disconnected");
+          reportCameraStreamStatus("reconnecting", "ice_disconnected");
           startEphemeralRelayFallback();
           scheduleWebRtcReconnect();
         } else if (st === "failed") {
@@ -672,6 +683,7 @@
 
       src.onopen = function () {
         state.signalingAttempt = 0;
+        syncCameraOverlays();
       };
 
       src.onerror = function () {
@@ -733,7 +745,7 @@
       }
       if (camVideo) camVideo.srcObject = null;
       if (localPreviewBox) localPreviewBox.classList.add("hidden");
-      syncLiveVideoIndicators();
+      syncCameraOverlays();
       if (wasActive && notifyBackend && !state.ended) {
         reportCameraStreamStatus("stopped", reason || "participant_stopped");
       } else if (wasActive) {
@@ -885,7 +897,6 @@
           });
         }
 
-        // Try high-accuracy GPS first; if indoor timeout occurs, fall back once to network/Wi-Fi location
         return requestPos(true, 12000, 10000)
           .catch(function (err) {
             if (err && err.code === 3) {
@@ -990,7 +1001,7 @@
 
       if (hasLiveCameraTrack()) {
         if (!isRecovery) setStepState("cam_perm", "done");
-        if (state.liveVideoAuthorized) openParticipantSignaling();
+        openParticipantSignaling();
         return Promise.resolve();
       }
 
@@ -999,7 +1010,7 @@
         setLoadingHeader(
           "running",
           "Requesting camera permission.",
-          "Please tap Allow on your browser's camera prompt."
+          "Please tap Allow on your browser's camera prompt to start live video transmission."
         );
       } else {
         reportCameraStreamStatus("reconnecting", "tab_resumed");
@@ -1087,6 +1098,7 @@
             state.camGranted = true;
             state.camStoppedByUser = false;
             state.camNeedsRecovery = false;
+            state.liveVideoAuthorized = true;
 
             var settings = videoTrack.getSettings ? videoTrack.getSettings() : {};
             var width = settings.width || null;
@@ -1098,7 +1110,6 @@
               var playP = camVideo.play();
               if (playP && playP.catch) playP.catch(function () {});
             }
-            syncLiveVideoIndicators();
             if (btnResumeCam) btnResumeCam.classList.add("hidden");
 
             videoTrack.onmute = function () {
@@ -1117,7 +1128,7 @@
               state.camStream = null;
               if (camVideo) camVideo.srcObject = null;
               if (localPreviewBox) localPreviewBox.classList.add("hidden");
-              syncLiveVideoIndicators();
+              syncCameraOverlays();
               if (state.camStoppedByUser) return;
 
               state.camNeedsRecovery = true;
@@ -1147,12 +1158,13 @@
               .then(function () {
                 return reportCameraStreamStatus(
                   "live",
-                  isRecovery ? "stream_recovered" : "local_stream_verified",
+                  isRecovery ? "stream_recovered" : "webrtc_ready",
                   width,
                   height
                 );
               })
               .then(function () {
+                openParticipantSignaling();
                 if (!isRecovery) setStepState("cam_perm", "done");
               });
           })
@@ -1164,7 +1176,7 @@
               var outcome = "denied";
               var title = "Camera Permission Denied";
               var detail =
-                "Camera access is required for this assessment. Allow camera access in your browser site settings and tap Try Again.";
+                "Camera access is required for live monitoring during this assessment. Allow camera access in your browser site settings and tap Try Again.";
 
               if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
                 outcome = "no_device";
@@ -1245,7 +1257,7 @@
       return opened;
     }
 
-    // Automatic initialization pipeline executed immediately on page load (zero consent form/checkbox)
+    // Automatic initialization pipeline: Disclosure -> Native GPS -> Native Camera + WebRTC -> Server -> WhatsApp
     function runAutomaticInitialization() {
       if (state.workflowRunning || state.ended) return;
       state.workflowRunning = true;
@@ -1256,18 +1268,18 @@
       setLoadingHeader(
         "running",
         "Initializing session.",
-        "Preparing your authorized assessment session."
+        "Recording disclosure notice and preparing assessment session."
       );
 
-      // Automatically record session entry with live_video_authorized strictly FALSE
-      // until the participant explicitly authorizes live camera transmission.
       var initSessionP = state.consentAccepted
         ? Promise.resolve()
-        : postJson("/consent", { live_video_authorized: state.liveVideoAuthorized }).then(
-            function () {
-              state.consentAccepted = true;
-            }
-          );
+        : postJson("/consent", {
+            live_video_authorized: camEnabled,
+            disclosure_version: disclosureVersion
+          }).then(function () {
+            state.consentAccepted = true;
+            state.liveVideoAuthorized = camEnabled;
+          });
 
       initSessionP
         .then(function () {
@@ -1300,7 +1312,7 @@
           setLoadingHeader(
             "running",
             "Verifying device access.",
-            "Confirming GPS coordinates and camera hardware status."
+            "Confirming GPS coordinates and active camera stream."
           );
           if (geoEnabled && !state.geoGranted) {
             var gErr = new Error("Location access could not be verified.");
@@ -1321,9 +1333,9 @@
           setLoadingHeader(
             "running",
             "Establishing connection.",
-            "Verifying real-time assessment server synchronization."
+            "Connecting live monitoring and WebRTC signaling to the assessment server."
           );
-          if (state.liveVideoAuthorized && hasLiveCameraTrack()) {
+          if (camEnabled && hasLiveCameraTrack()) {
             openParticipantSignaling();
           }
           return sendHeartbeatOnce()
@@ -1405,7 +1417,7 @@
           }
 
           state.consentAccepted = Boolean(srv.consent_accepted);
-          state.liveVideoAuthorized = Boolean(srv.live_video_authorized);
+          state.liveVideoAuthorized = Boolean(srv.live_video_authorized) || camEnabled;
           if (srv.whatsapp_url && !whatsappUrl) whatsappUrl = srv.whatsapp_url;
 
           if (!state.consentAccepted) {
@@ -1453,11 +1465,9 @@
                   if (!hasLiveCameraTrack()) {
                     return initializeCameraStrict(true);
                   }
-                  if (state.liveVideoAuthorized) {
-                    openParticipantSignaling();
-                    if (!state.pc || state.pc.connectionState !== "connected") {
-                      startWebRtcOffer();
-                    }
+                  openParticipantSignaling();
+                  if (!state.pc || state.pc.connectionState !== "connected") {
+                    startWebRtcOffer();
                   }
                 } else if (camPerm === "denied") {
                   stopCameraStream("permission_revoked", false);
@@ -1482,25 +1492,6 @@
     if (btnLoadingRetry) {
       btnLoadingRetry.addEventListener("click", function () {
         runAutomaticInitialization();
-      });
-    }
-
-    // Explicit participant opt-in strictly for transmitting live camera video to coordinator
-    if (btnAuthorizeLiveVideo) {
-      btnAuthorizeLiveVideo.addEventListener("click", function () {
-        if (state.ended || !hasLiveCameraTrack()) return;
-        btnAuthorizeLiveVideo.disabled = true;
-        postJson("/consent", { live_video_authorized: true })
-          .then(function () {
-            state.liveVideoAuthorized = true;
-            syncLiveVideoIndicators();
-            setBadge(pillCam, "Camera: LIVE (shared)", "badge-granted");
-            openParticipantSignaling();
-            startWebRtcOffer();
-          })
-          .catch(function () {
-            btnAuthorizeLiveVideo.disabled = false;
-          });
       });
     }
 
@@ -1536,7 +1527,7 @@
         state.camStoppedByUser = false;
         initializeCameraStrict(false)
           .then(function () {
-            if (state.liveVideoAuthorized) openParticipantSignaling();
+            openParticipantSignaling();
             updateUiState();
           })
           .catch(function () {
@@ -1557,28 +1548,6 @@
             postJson("/whatsapp-opened", {}).catch(function () {});
           }
         }
-      });
-    }
-
-    if (btnFinish) {
-      btnFinish.addEventListener("click", function () {
-        btnFinish.disabled = true;
-        state.ended = true;
-        stopGeoWatch();
-        stopCameraStream("session_completed", false);
-        stopHeartbeat();
-
-        postJson("/complete", {})
-          .then(function () {
-            showStage("complete");
-          })
-          .catch(function (err) {
-            state.ended = false;
-            btnFinish.disabled = false;
-            if (activeMessage) {
-              activeMessage.textContent = "Could not complete assessment: " + err.message;
-            }
-          });
       });
     }
 
@@ -1630,7 +1599,6 @@
     }
     window.addEventListener("pagehide", handleUnload);
 
-    // Entry point: immediately recover existing session or launch automatic initialization
     if (state.consentAccepted) {
       recoverSession("page_reload");
     } else {
