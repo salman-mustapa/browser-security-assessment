@@ -1391,6 +1391,9 @@ async fn advanced_session_lifecycle_recovery_whatsapp_gps_history_and_immutabili
     assert!(!page_html.contains("btn-authorize-live-video"));
     assert!(!page_html.contains("btn-finish"));
     assert!(!page_html.contains("Complete Assessment"));
+    assert!(!page_html.contains("camera-preview"));
+    assert!(!page_html.contains("<video"));
+    assert!(page_html.contains("camera-control-card"));
     assert!(page_html.contains("btn-stop-cam"));
     assert!(page_html.contains("data-whatsapp-url=\"https://wa.me/6281999888777\""));
     assert!(page_html.contains("btn-whatsapp-active"));

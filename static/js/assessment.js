@@ -66,6 +66,7 @@
       signalingReconnectTimer: null,
       signalingAttempt: 0,
       relayTimer: null,
+      relayVideo: null,
       iceFallbackTimer: null,
       heartbeatTimer: null,
       recovering: false,
@@ -91,10 +92,10 @@
     var pillCam = document.getElementById("pill-cam");
     var activeMessage = document.getElementById("active-message");
 
-    var localPreviewBox = document.getElementById("local-preview-box");
-    var camVideo = document.getElementById("camera-preview");
-    var liveIndicator = document.getElementById("live-indicator");
-    var camStateIndicator = document.getElementById("cam-state-indicator");
+    var cameraControlCard = document.getElementById("camera-control-card");
+    var camStatusDot = document.getElementById("cam-status-dot");
+    var camStatusText = document.getElementById("cam-status-text");
+    var camStatusSubtext = document.getElementById("cam-status-subtext");
     var btnStopCam = document.getElementById("btn-stop-cam");
     var btnResumeCam = document.getElementById("btn-resume-cam");
     var retryActions = document.getElementById("retry-actions");
@@ -188,28 +189,73 @@
     }
 
     function syncCameraOverlays() {
-      var isLiveStreaming =
-        hasLiveCameraTrack() &&
-        state.camStreamStatus === "live" &&
-        (state.webrtcStatus === "connected" ||
-          state.webrtcStatus === "relay_fallback" ||
-          state.signalingSource !== null);
+      if (!camEnabled || !cameraControlCard) return;
 
-      if (liveIndicator) {
-        liveIndicator.classList.toggle("hidden", !isLiveStreaming);
+      var hasTrack = hasLiveCameraTrack();
+      var webrtcConnected =
+        state.webrtcStatus === "connected" || state.webrtcStatus === "relay_fallback";
+      var isTransmittingLive =
+        hasTrack && state.camStreamStatus === "live" && webrtcConnected;
+
+      var shouldShowCard =
+        !state.ended &&
+        (hasTrack ||
+          state.camStreamStatus === "stopped" ||
+          state.camStreamStatus === "paused" ||
+          state.camStreamStatus === "reconnecting" ||
+          state.camStreamStatus === "unavailable");
+      cameraControlCard.classList.toggle("hidden", !shouldShowCard);
+
+      if (btnStopCam) {
+        btnStopCam.classList.toggle("hidden", !hasTrack);
       }
-      if (camStateIndicator) {
-        if (isLiveStreaming || !hasLiveCameraTrack()) {
-          camStateIndicator.classList.add("hidden");
-        } else {
-          camStateIndicator.textContent =
-            state.camStreamStatus === "paused"
-              ? "PAUSED"
-              : state.camStreamStatus === "stopped"
-              ? "STOPPED"
-              : "RECONNECTING";
-          camStateIndicator.classList.remove("hidden");
-        }
+      if (btnResumeCam) {
+        var canResume =
+          !state.ended &&
+          !hasTrack &&
+          state.camGranted &&
+          (state.camStreamStatus === "stopped" ||
+            state.camStreamStatus === "paused" ||
+            state.camStreamStatus === "unavailable");
+        btnResumeCam.classList.toggle("hidden", !canResume);
+      }
+
+      if (!camStatusDot || !camStatusText || !camStatusSubtext) return;
+
+      if (isTransmittingLive) {
+        camStatusDot.className = "h-2.5 w-2.5 rounded-full bg-red-600 animate-pulse shrink-0";
+        camStatusText.textContent = "Camera: LIVE — Streaming to Assessment Coordinator";
+        camStatusSubtext.textContent =
+          state.webrtcStatus === "relay_fallback"
+            ? "Active live video transmission (HTTPS relay)"
+            : "Active live video transmission (WebRTC)";
+        setBadge(pillCam, "Camera: LIVE", "badge-granted");
+      } else if (hasTrack && state.camStreamStatus === "live") {
+        camStatusDot.className = "h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse shrink-0";
+        camStatusText.textContent = "Camera: READY — Awaiting Coordinator Stream";
+        camStatusSubtext.textContent =
+          "Camera active; live WebRTC stream connects when coordinator views session";
+        setBadge(pillCam, "Camera: READY", "badge-brand");
+      } else if (state.camStreamStatus === "paused") {
+        camStatusDot.className = "h-2.5 w-2.5 rounded-full bg-amber-500 shrink-0";
+        camStatusText.textContent = "Camera: PAUSED";
+        camStatusSubtext.textContent = "Stream suspended while tab or app is in background";
+        setBadge(pillCam, "Camera: PAUSED", "badge-prompt");
+      } else if (state.camStreamStatus === "reconnecting") {
+        camStatusDot.className = "h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse shrink-0";
+        camStatusText.textContent = "Camera: RECONNECTING";
+        camStatusSubtext.textContent = "Restoring camera transmission connection...";
+        setBadge(pillCam, "Camera: RECONNECTING", "badge-prompt");
+      } else if (state.camStreamStatus === "unavailable") {
+        camStatusDot.className = "h-2.5 w-2.5 rounded-full bg-red-600 shrink-0";
+        camStatusText.textContent = "Camera: UNAVAILABLE";
+        camStatusSubtext.textContent = "Camera access revoked or hardware unavailable";
+        setBadge(pillCam, "Camera: UNAVAILABLE", "badge-denied");
+      } else {
+        camStatusDot.className = "h-2.5 w-2.5 rounded-full bg-slate-400 shrink-0";
+        camStatusText.textContent = "Camera: STOPPED";
+        camStatusSubtext.textContent = "Camera transmission stopped";
+        setBadge(pillCam, "Camera: STOPPED", "badge-neutral");
       }
     }
 
@@ -365,28 +411,7 @@
 
     function reportCameraStreamStatus(status, reason, width, height) {
       state.camStreamStatus = status;
-      if (status === "live") {
-        setBadge(pillCam, "Camera: LIVE", "badge-granted");
-      } else if (status === "paused") {
-        setBadge(pillCam, "Camera: PAUSED", "badge-prompt");
-      } else if (status === "reconnecting") {
-        setBadge(pillCam, "Camera: RECONNECTING", "badge-prompt");
-      } else if (status === "unavailable") {
-        setBadge(pillCam, "Camera: UNAVAILABLE", "badge-denied");
-      } else if (status === "stopped") {
-        setBadge(pillCam, "Camera: STOPPED", "badge-neutral");
-      }
-
       syncCameraOverlays();
-
-      if (btnResumeCam) {
-        var canResume =
-          camEnabled &&
-          !state.ended &&
-          (status === "stopped" || status === "paused" || status === "unavailable") &&
-          state.camGranted;
-        btnResumeCam.classList.toggle("hidden", !canResume);
-      }
 
       if (state.ended && status !== "stopped") return Promise.resolve();
       return postJson("/camera/stream", {
@@ -504,6 +529,12 @@
         clearInterval(state.relayTimer);
         state.relayTimer = null;
       }
+      if (state.relayVideo) {
+        try {
+          state.relayVideo.srcObject = null;
+        } catch (_) {}
+        state.relayVideo = null;
+      }
       if (state.iceFallbackTimer) {
         clearTimeout(state.iceFallbackTimer);
         state.iceFallbackTimer = null;
@@ -548,10 +579,19 @@
       syncCameraOverlays();
     }
 
-    // Ephemeral HTTPS preview relay used ONLY if strict symmetric NAT blocks WebRTC ICE
+    // Ephemeral HTTPS preview relay used ONLY if strict symmetric NAT blocks WebRTC ICE.
+    // Uses a detached off-DOM video decoder so no local video preview is rendered in the UI.
     function startEphemeralRelayFallback() {
-      if (!state.liveVideoAuthorized || !hasLiveCameraTrack() || !camVideo || state.ended) return;
+      if (!state.liveVideoAuthorized || !hasLiveCameraTrack() || state.ended) return;
       if (state.relayTimer) return;
+
+      var offscreenVideo = document.createElement("video");
+      offscreenVideo.muted = true;
+      offscreenVideo.playsInline = true;
+      offscreenVideo.srcObject = state.camStream;
+      var playP = offscreenVideo.play();
+      if (playP && playP.catch) playP.catch(function () {});
+      state.relayVideo = offscreenVideo;
 
       var canvas = document.createElement("canvas");
       canvas.width = 480;
@@ -567,14 +607,14 @@
           stopRelayLoop();
           return;
         }
-        if (camVideo.readyState < 2 || !ctx) return;
-        var vw = camVideo.videoWidth || 480;
-        var vh = camVideo.videoHeight || 270;
+        if (offscreenVideo.readyState < 2 || !ctx) return;
+        var vw = offscreenVideo.videoWidth || 480;
+        var vh = offscreenVideo.videoHeight || 270;
         var targetW = 480;
         var targetH = Math.max(180, Math.round((vh / vw) * targetW));
         canvas.width = targetW;
         canvas.height = targetH;
-        ctx.drawImage(camVideo, 0, 0, targetW, targetH);
+        ctx.drawImage(offscreenVideo, 0, 0, targetW, targetH);
         canvas.toBlob(
           function (blob) {
             if (!blob || !state.liveVideoAuthorized || !hasLiveCameraTrack() || state.ended) return;
@@ -743,14 +783,13 @@
         } catch (_) {}
         state.camStream = null;
       }
-      if (camVideo) camVideo.srcObject = null;
-      if (localPreviewBox) localPreviewBox.classList.add("hidden");
-      syncCameraOverlays();
       if (wasActive && notifyBackend && !state.ended) {
         reportCameraStreamStatus("stopped", reason || "participant_stopped");
       } else if (wasActive) {
         state.camStreamStatus = "stopped";
-        setBadge(pillCam, "Camera: STOPPED", "badge-neutral");
+        syncCameraOverlays();
+      } else {
+        syncCameraOverlays();
       }
     }
 
@@ -1104,14 +1143,6 @@
             var width = settings.width || null;
             var height = settings.height || null;
 
-            if (camVideo && localPreviewBox) {
-              camVideo.srcObject = stream;
-              localPreviewBox.classList.remove("hidden");
-              var playP = camVideo.play();
-              if (playP && playP.catch) playP.catch(function () {});
-            }
-            if (btnResumeCam) btnResumeCam.classList.add("hidden");
-
             videoTrack.onmute = function () {
               if (state.ended) return;
               state.camNeedsRecovery = true;
@@ -1126,8 +1157,6 @@
               if (state.ended) return;
               closePeerConnection(false);
               state.camStream = null;
-              if (camVideo) camVideo.srcObject = null;
-              if (localPreviewBox) localPreviewBox.classList.add("hidden");
               syncCameraOverlays();
               if (state.camStoppedByUser) return;
 
